@@ -1,0 +1,43 @@
+{
+  "gemini": {
+    "director_model": "gemini-4-neon",
+    "director_fallbacks": ["gemini-4-carbon", "gemini-3.8-flash"],
+    "tts_model": "gemini-3.8-flash-tts",
+    "tts_fallback_model": "gemini-3.8-flash-lite-tts",
+    "tts_voice": "Charon",
+    "tts_narrator_persona": "Energetic, expressive young storyteller in the style of viral YouTube 'What If' animated channels (like TOI Histoire). Crisp pacing, witty comedic timing, authentic whispers during scary moments, breathless urgency during chases, and warm emotion on twists."
+  },
+  "episode": {
+    "target_minutes": 8.5,
+    "target_words": 1450,
+    "target_scenes": 34,
+    "fps": 24,
+    "landscape_width": 1280,
+    "landscape_height": 720,
+    "shorts_count": 3,
+    "short_width": 1080,
+    "short_height": 1920,
+    "short_fps": 24
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "target_lufs": -14.0,
+    "bgm_duck_db": -9.0,
+    "edge_tts_fallback_voice": "en-US-AndrewMultilingualNeural"
+  },
+  "youtube": {
+    "default_privacy": "private",
+    "category_id": "20",
+    "shorts_spacing_hours": [18, 42, 66],
+    "default_tags": [
+      "FNAF",
+      "Five Nights at Freddys",
+      "FNAF What If",
+      "FNAF Animation",
+      "FNAF 2",
+      "What If",
+      "3D Animation",
+      "TOI Style"
+    ]
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "queue": [
+    {
+      "id": "ep01_100_lives_fnaf2",
+      "title_seed": "What If You Had 100 LIVES in FNAF 2?",
+      "counter_label": "LIVES",
+      "counter_icon": "heart",
+      "counter_start": 100,
+      "premise": "You take the night shift at Freddy Fazbear's Pizza (FNAF 2) with a glowing crimson 100 floating above your head. After dying hilariously to The Puppet, Withered Foxy, Toy Bonnie, and Balloon Boy, you realize you keep every memory—turning horror into a chaotic speedrun, leaving the office to explore the pizzeria, befriending The Puppet by repairing her jammed music box, surviving Night 6 on 1 life against Golden Freddy, and seeing a Fazbear's Fright flyer that resets your counter to 100.",
+      "status": "pending"
+    },
+    {
+      "id": "ep02_trained_10000_years_fnaf",
+      "title_seed": "What If You Trained for 10,000 YEARS Before Your FNAF Shift?",
+      "counter_label": "YEARS",
+      "counter_icon": "bolt",
+      "counter_start": 1,
+      "premise": "Before clocking into Night 1 at Freddy Fazbear's Pizza, you get trapped in a time-dilation gym room where 10,000 years pass in one minute. You train stealth, electrical engineering, animatronic martial arts, and reflexes—walking into the FNAF 2 office able to catch Foxy mid-leap, rewire Withered Bonnie in 0.4 seconds, and uncover the hidden backroom secret.",
+      "status": "pending"
+    },
+    {
+      "id": "ep03_freeze_time_fnaf",
+      "title_seed": "What If You Could FREEZE TIME for 5 Seconds in FNAF 2?",
+      "counter_label": "SEC",
+      "counter_icon": "clock",
+      "counter_start": 5,
+      "premise": "Your Fazbear security watch lets you freeze time for 5 seconds once per minute. At first you use it to dodge Toy Chica and steal Balloon Boy's propeller hat—until you realize Golden Freddy can still move inside frozen time.",
+      "status": "pending"
+    },
+    {
+      "id": "ep04_100_days_locked_pizzeria",
+      "title_seed": "What If You Were Locked Inside FNAF 2 for 100 DAYS?",
+      "counter_label": "DAY",
+      "counter_icon": "calendar",
+      "counter_start": 1,
+      "premise": "The front doors weld shut on Night 1 and nobody comes to open the pizzeria for 100 days. You turn the security office into a survival base, raid the kitchen for frozen pizza, build noise traps in Kid's Cove, earn a weird truce with The Puppet, and plan a massive Day-100 rooftop escape.",
+      "status": "pending"
+    },
+    {
+      "id": "ep05_animatronics_switched_minds",
+      "title_seed": "What If You Swapped Bodies With WITHERED FOXY for 1 Night?",
+      "counter_label": "HR",
+      "counter_icon": "bolt",
+      "counter_start": 6,
+      "premise": "At 12:00 AM a surge from Parts & Service swaps your consciousness into Withered Foxy—while Foxy's chaotic mind wakes up in your Night Guard body behind the desk! You have to survive until 6 AM while dodging your own flashlight and trying not to get dismantled by Withered Freddy.",
+      "status": "pending"
+    },
+    {
+      "id": "ep06_1_million_budget_office",
+      "title_seed": "What If You Had $1,000,000 to Upgrade the FNAF 2 Office?",
+      "counter_label": "$K",
+      "counter_icon": "coin",
+      "counter_start": 1000,
+      "premise": "Fazbear Entertainment accidentally wires you $1,000,000 for 'office safety upgrades' with 24 hours before Night 1. You buy blast doors, laser vent grids, automated music-box winders, and decoy batteries—only to discover the animatronics adapt to every upgrade.",
+      "status": "pending"
+    },
+    {
+      "id": "ep07_invisible_in_fnaf",
+      "title_seed": "What If You Were INVISIBLE in FNAF 2 (Unless You Breathe)?",
+      "counter_label": "O2%",
+      "counter_icon": "heart",
+      "counter_start": 100,
+      "premise": "Every time you hold your breath you turn completely invisible to animatronic facial scanners—but the second you gasp for air, every glowing eye in the building snaps straight to you.",
+      "status": "pending"
+    },
+    {
+      "id": "ep08_speed_choice_fnaf",
+      "title_seed": "What If Your SPEED Doubled Every Hour in FNAF?",
+      "counter_label": "SPD",
+      "counter_icon": "bolt",
+      "counter_start": 1,
+      "premise": "At 12 AM you move at half speed like a snail—barely able to wind the music box. By 3 AM you outrun Withered Foxy down the dining hall. By 5 AM you move so fast the animatronics look frozen in mid-air.",
+      "status": "pending"
+    },
+    {
+      "id": "ep09_befriend_all_animatronics",
+      "title_seed": "What If You Tried to BEFRIEND Every FNAF 2 Animatronic?",
+      "counter_label": "TRUST",
+      "counter_icon": "heart",
+      "counter_start": 0,
+      "premise": "Instead of flashing lights and slamming masks, you bring grease, fresh springs, AA batteries, and repair tools on Night 1 to fix every broken animatronic—from giving Withered Bonnie a spare faceplate to repairing Mangle's voice box.",
+      "status": "pending"
+    },
+    {
+      "id": "ep10_tiny_ant_size_fnaf",
+      "title_seed": "What If You Were 2 INCHES TALL in FNAF 2?",
+      "counter_label": "HP",
+      "counter_icon": "heart",
+      "counter_start": 100,
+      "premise": "You shrink to 2 inches tall inside the security office. The desk becomes a skyscraper, the spinning fan is a hurricane, and crossing the checkered floor to wind the Prize Corner music box turns into an epic miniature adventure.",
+      "status": "pending"
+    },
+    {
+      "id": "ep11_infinite_clones_fnaf",
+      "title_seed": "What If You Spawned a NEW CLONE Every Time You Died in FNAF?",
+      "counter_label": "CLONES",
+      "counter_icon": "bolt",
+      "counter_start": 1,
+      "premise": "Every time an animatronic catches you, time rewinds—but your previous run keeps playing as a real clone! By attempt 40, an army of 40 synchronized night guards is running a chaotic heist across Freddy Fazbear's Pizza.",
+      "status": "pending"
+    },
+    {
+      "id": "ep12_daytime_secret_fnaf",
+      "title_seed": "What If You Hid Inside FNAF 2 From 6 AM to Midnight?",
+      "counter_label": "HR",
+      "counter_icon": "clock",
+      "counter_start": 18,
+      "premise": "Everyone asks how to survive the night shift—nobody asks what happens if you sneak into Parts & Service during the daytime birthday parties and stay hidden until midnight.",
+      "status": "pending"
+    }
+  ]
+}

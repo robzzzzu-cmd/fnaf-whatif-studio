@@ -1,0 +1,15 @@
+node_modules/
+__pycache__/
+*.pyc
+.env
+client_secret*.json
+token*.json
+dist/
+output/
+_segments/
+_vo_cache/
+*.mp4
+*.wav
+*.mp3
+!assets/**
+.DS_Store

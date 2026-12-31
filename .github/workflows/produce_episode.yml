@@ -1,0 +1,228 @@
+name: Produce & Publish FNAF What-If Episode
+
+on:
+  schedule:
+    # Runs automatically every 3 days at 14:00 UTC
+    - cron: '0 14 */3 * *'
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'Optional custom "What If" topic (leave blank to use next pending topic in config/topics.json)'
+        required: false
+        default: ''
+      tts_provider:
+        description: 'Narration engine'
+        required: false
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - gemini
+          - elevenlabs
+          - edge-tts
+      privacy:
+        description: 'YouTube upload privacy (scheduled = public full episode + staggered Shorts at +18h/+42h/+66h)'
+        required: false
+        type: choice
+        default: 'private'
+        options:
+          - private
+          - unlisted
+          - public
+          - scheduled
+      upload_to_youtube:
+        description: 'Upload finished full episode + 3 Shorts to YouTube (requires YOUTUBE_* secrets)'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  plan-and-audio:
+    name: 1. Gemini 4 Storyboard + Gemini 3.8 TTS Audio
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install FFmpeg & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt
+
+      - name: Generate 8-9 min FNAF What-If Script & Storyboard (Gemini 4)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          TOPIC_ARG=""
+          if [ -n "${{ github.event.inputs.topic }}" ]; then
+            python3 scripts/01_generate_episode.py --topic "${{ github.event.inputs.topic }}"
+          else
+            python3 scripts/01_generate_episode.py
+          fi
+
+      - name: Synthesize Expressive Narration (Gemini 3.8 Flash TTS) & Master Score
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+        run: |
+          PROVIDER="${{ github.event.inputs.tts_provider || 'auto' }}"
+          python3 scripts/02_synthesize_audio.py --provider "$PROVIDER"
+
+      - name: Upload Episode Plan & Mastered Audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-audio-plan
+          path: |
+            output/episode.json
+            output/timeline.json
+            output/master_audio.wav
+            output/short_*_audio.wav
+          retention-days: 3
+
+  render-shard:
+    name: 2. Render 3D/2.5D Shard ${{ matrix.shard }}/6
+    needs: plan-and-audio
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Chrome & Node dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation fonts-dejavu-core
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+            sudo apt-get install -y /tmp/chrome.deb
+          fi
+          npm install --no-audit --no-fund
+
+      - name: Download Episode Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-plan
+          path: output
+
+      - name: Render 1280x720 Landscape Shard ${{ matrix.shard }}/6
+        run: node scripts/03_render_video.js --mode landscape --shard ${{ matrix.shard }}/6 --workers 2
+
+      - name: Upload Video Shard ${{ matrix.shard }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-shard-${{ matrix.shard }}
+          path: output/shards/shard_*.mp4
+          retention-days: 2
+
+  assemble-and-shorts:
+    name: 3. Assemble Full Episode + 3 Vertical Shorts + 3 Thumbnails
+    needs: [plan-and-audio, render-shard]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Chrome & Node dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation fonts-dejavu-core
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+            sudo apt-get install -y /tmp/chrome.deb
+          fi
+          npm install --no-audit --no-fund
+
+      - name: Download Episode Plan & Audio
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-plan
+          path: output
+
+      - name: Download All 6 Rendered Shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: video-shard-*
+          path: output/shards
+          merge-multiple: true
+
+      - name: Concatenate Shards & Mux Master Audio
+        run: node scripts/03_render_video.js --mode concat
+
+      - name: Render 3 Custom 16:9 Thumbnails
+        run: node scripts/03_render_video.js --mode thumbnails
+
+      - name: Render 3 Native 9:16 Vertical YouTube Shorts
+        run: node scripts/03_render_video.js --mode shorts --workers 2
+
+      - name: Upload Complete Episode Bundle (Full MP4 + 3 Shorts + 3 Thumbnails)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnaf-episode-bundle
+          path: |
+            output/episode_full.mp4
+            output/short_01.mp4
+            output/short_02.mp4
+            output/short_03.mp4
+            output/thumb_01.png
+            output/thumb_02.png
+            output/thumb_03.png
+            output/timeline.json
+            output/episode.json
+          retention-days: 14
+
+  publish-youtube:
+    name: 4. Publish to YouTube & Advance Topic Queue
+    needs: assemble-and-shorts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install YouTube API dependencies
+        run: pip install google-api-python-client google-auth-oauthlib google-auth-httplib2
+
+      - name: Download Finished Episode Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: fnaf-episode-bundle
+          path: output
+
+      - name: Upload Full Episode + 3 Staggered Shorts to YouTube
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_PRIVACY: ${{ github.event.inputs.privacy || 'private' }}
+        run: |
+          if [ "${{ github.event.inputs.upload_to_youtube }}" = "false" ]; then
+            python3 scripts/04_upload_youtube.py --skip-upload --mark-completed
+          else
+            python3 scripts/04_upload_youtube.py --mark-completed
+          fi
+
+      - name: Commit Updated Topic Queue
+        run: |
+          git config user.name "fnaf-whatif-studio[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet config/topics.json; then
+            git add config/topics.json
+            git commit -m "chore: mark episode completed in topics queue [skip ci]"
+            git push
+          fi

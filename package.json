@@ -1,0 +1,19 @@
+{
+  "name": "fnaf-whatif-studio",
+  "version": "1.0.0",
+  "description": "Automated 8-9 min 3D/2.5D TOI-style FNAF 'What If' YouTube episode & vertical Shorts pipeline powered by Gemini 4 + Gemini 3.8 Flash TTS + Three.js",
+  "private": true,
+  "scripts": {
+    "generate": "python3 scripts/01_generate_episode.py",
+    "audio": "python3 scripts/02_synthesize_audio.py",
+    "render": "node scripts/03_render_video.js --mode landscape",
+    "shorts": "node scripts/03_render_video.js --mode shorts",
+    "thumbnails": "node scripts/03_render_video.js --mode thumbnails",
+    "upload": "python3 scripts/04_upload_youtube.py",
+    "smoke-test": "python3 scripts/01_generate_episode.py --dry-run && python3 scripts/02_synthesize_audio.py --provider synthetic && node scripts/03_render_video.js --mode thumbnails && node scripts/03_render_video.js --mode landscape --max-frames 24"
+  },
+  "dependencies": {
+    "puppeteer-core": "^24.0.0",
+    "three": "^0.188.0"
+  }
+}

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>FNAF What If Studio — Universal V3 Hybrid TOI Engine</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0a1a; position: relative; }
+  canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+  #overlay { pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="overlay"></canvas>
+<script type="module">
+import * as THREE from '/three/three.module.js';
+import {
+  createGuardCard, createWitheredBonnieCard, createWitheredFoxyCard,
+  createToyBonnieCard, createBalloonBoyCard, createToyChicaCard,
+  createPuppetCard, createMangleCard, createBearCard, createCounterBadgeV3,
+} from './char_cards.js';
+import {
+  createOfficeSetV3, createDiningSetV3, createPartsServiceSetV3,
+  createPrizeSetV3, createSunriseExitSetV3, createBusStopSetV3,
+} from './sets_v3.js';
+import { createDirector } from './director.js';
+
+const glCanvas = document.getElementById('gl');
+const ovCanvas = document.getElementById('overlay');
+const ov = ovCanvas.getContext('2d');
+
+let W = 1280;
+let H = 720;
+let MODE = 'landscape'; // 'landscape' | 'short'
+let TIMELINE = null;
+let SHORT_META = null;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: true,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, W / H, 0.1, 100);
+
+const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2e2348, 1.35);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe8c2, 2.8);
+sun.position.set(-5.5, 9.0, 6.5);
+sun.castShadow = true;
+sun.shadow.mapSize.width = 2048;
+sun.shadow.mapSize.height = 2048;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 36;
+sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+const sets = {
+  office: createOfficeSetV3(),
+  dining: createDiningSetV3(),
+  parts_service: createPartsServiceSetV3(),
+  prize_corner: createPrizeSetV3(),
+  sunrise_exit: createSunriseExitSetV3(),
+  bus_stop: createBusStopSetV3(),
+};
+for (const s of Object.values(sets)) { s.visible = false; scene.add(s); }
+
+const actors = {
+  guard: createGuardCard(),
+  puppet: createPuppetCard(),
+  foxy: createWitheredFoxyCard(),
+  withered_bonnie: createWitheredBonnieCard(),
+  toy_bonnie: createToyBonnieCard(),
+  balloon_boy: createBalloonBoyCard(),
+  toy_chica: createToyChicaCard(),
+  mangle: createMangleCard(),
+  withered_freddy: createBearCard(false),
+  golden_freddy: createBearCard(true),
+};
+for (const a of Object.values(actors)) { a.visible = false; scene.add(a); }
+
+const counterBadge = createCounterBadgeV3();
+scene.add(counterBadge);
+
+const coneGeo = new THREE.ConeGeometry(1.15, 5.2, 20, 1, true);
+coneGeo.translate(0, -2.6, 0); coneGeo.rotateZ(Math.PI / 2);
+const flCone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({
+  color: 0xfff5bd, transparent: true, opacity: 0.16,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+}));
+flCone.visible = false;
+scene.add(flCone);
+
+const director = createDirector({ scene, camera, sun, hemi, sets, actors, counterBadge, flCone });
+
+function drawImpact(c, text, x, y, size, fill, stroke = '#1a0e38', sw = 16) {
+  c.save();
+  c.font = `900 ${size}px "Liberation Sans", "DejaVu Sans", sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  c.strokeStyle = stroke; c.lineWidth = sw;
+  c.strokeText(text, x, y);
+  c.fillStyle = fill;
+  c.fillText(text, x, y);
+  c.restore();
+}
+
+function drawRewindOverlay(c, r, t) {
+  c.fillStyle = r.phase < 0.30 ? '#18050a' : '#0a0b1a';
+  c.fillRect(0, 0, W, H);
+  const seed = Math.floor(t * 24);
+  for (let i = 0; i < 48; i++) {
+    const sy = (i * 37 + seed * 53) % H;
+    c.fillStyle = i % 3 === 0 ? 'rgba(255,40,70,0.20)' : 'rgba(180,210,255,0.12)';
+    c.fillRect(0, sy, W, 3 + ((i * 19 + seed) % 14));
+  }
+  const sc = W / 1280;
+  if (r.phase < 0.35) {
+    drawImpact(c, '-1', W / 2 + Math.sin(t * 80) * 8, H / 2, Math.round(118 * sc), '#ff2a48', '#09040a', 18);
+  } else {
+    drawImpact(c, '<< REWIND 12:00 AM', W / 2, H / 2 - 58, Math.round(56 * sc), '#38bdf8', '#09081a', 14);
+    const val = r.phase < 0.65 ? r.from : r.to;
+    drawImpact(c, String(val), W / 2, H / 2 + 52, Math.round(92 * sc), val <= 5 ? '#ff4d62' : '#ffffff', '#1a0e38', 16);
+  }
+}
+
+function drawSixAMOverlay(c, flip, t) {
+  c.fillStyle = '#0c0918'; c.fillRect(0, 0, W, H);
+  const sc = Math.min(1, W / 1280);
+  drawImpact(c, flip < 0.5 ? '5:59 AM' : '6:00 AM', W / 2, H / 2 - 18, Math.round(140 * sc), '#fde047', '#713f12', 16);
+  if (flip >= 0.5) drawImpact(c, 'NIGHT SURVIVED!', W / 2, H / 2 + 92, Math.round(44 * sc), '#4ade80', '#052e16', 10);
+}
+
+// Bold viral vertical Shorts captions (ONLY rendered in 9:16 Short mode!)
+function drawShortCaptions(c, sc, t) {
+  if (!sc.captions || !sc.captions.length) return;
+  let card = null;
+  for (const item of sc.captions) {
+    if (t >= item.start - 0.06 && t <= item.end + 0.06) { card = item; break; }
+  }
+  if (!card) return;
+
+  const fontSize = 56;
+  c.save();
+  c.font = `900 ${fontSize}px "Liberation Sans", "DejaVu Sans", sans-serif`;
+  c.textBaseline = 'middle'; c.lineJoin = 'round';
+
+  const maxLineW = W - 140;
+  const wordGap = Math.ceil(c.measureText(' ').width * 1.45) + 8;
+  const lines = [];
+  let cur = [], curW = 0;
+  for (const wObj of card.words) {
+    const ww = c.measureText(wObj.word).width;
+    if (cur.length > 0 && curW + wordGap + ww > maxLineW) {
+      lines.push({ words: cur, width: curW }); cur = [wObj]; curW = ww;
+    } else {
+      if (cur.length > 0) curW += wordGap;
+      cur.push(wObj); curW += ww;
+    }
+  }
+  if (cur.length > 0) lines.push({ words: cur, width: curW });
+
+  const lineH = 74;
+  const baseY = H * 0.74;
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li];
+    const ly = baseY - ((lines.length - 1) * lineH) / 2 + li * lineH;
+    let x = (W - ln.width) / 2;
+    for (const wObj of ln.words) {
+      const ww = c.measureText(wObj.word).width;
+      const active = t >= wObj.start && t < wObj.end + 0.02;
+      c.save(); c.translate(x + ww / 2, ly);
+      if (active) c.scale(1.08, 1.08);
+      c.textAlign = 'center';
+      c.strokeStyle = '#140c2b'; c.lineWidth = 14;
+      c.strokeText(wObj.word, 0, 0);
+      c.fillStyle = active ? '#fde047' : '#ffffff';
+      c.fillText(wObj.word, 0, 0);
+      c.restore();
+      x += ww + wordGap;
+    }
+  }
+  c.restore();
+}
+
+function findScene(t) {
+  for (let i = 0; i < TIMELINE.scenes.length; i++) {
+    if (t >= TIMELINE.scenes[i].start && t < TIMELINE.scenes[i].end) return TIMELINE.scenes[i];
+  }
+  return TIMELINE.scenes[TIMELINE.scenes.length - 1];
+}
+
+window.initEngine = function (tl, mode = 'landscape', width = 1280, height = 720, shortMeta = null) {
+  TIMELINE = tl;
+  MODE = mode;
+  SHORT_META = shortMeta;
+  W = width; H = height;
+  glCanvas.width = W; glCanvas.height = H;
+  ovCanvas.width = W; ovCanvas.height = H;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  return true;
+};
+
+window.renderFrame = function (t) {
+  if (!TIMELINE) return;
+  const sc = findScene(t);
+  const p = Math.max(0, Math.min(1, (t - sc.start) / Math.max(0.001, sc.duration)));
+  ov.clearRect(0, 0, W, H);
+
+  const cue = director.stageScene(sc, p, t, MODE === 'short');
+  if (cue.rewind) {
+    drawRewindOverlay(ov, cue.rewind, t);
+  } else if (cue.sixAM) {
+    drawSixAMOverlay(ov, cue.sixAM.flip, t);
+  } else {
+    renderer.render(scene, camera);
+    if (cue.itsMe) {
+      ov.fillStyle = 'rgba(255,255,255,0.22)';
+      ov.font = `900 ${Math.round(W * 0.12)}px monospace`;
+      ov.textAlign = 'center'; ov.textBaseline = 'middle';
+      ov.fillText("IT'S ME", W / 2, H * 0.34);
+    }
+  }
+
+  if (MODE === 'short') {
+    // Top viral Shorts hook banner + bottom animated karaoke captions!
+    if (SHORT_META && SHORT_META.banner_text) {
+      drawImpact(ov, SHORT_META.banner_text.toUpperCase(), W / 2, 175, 58, '#fde047', '#1a0e38', 15);
+    }
+    drawShortCaptions(ov, sc, t);
+  }
+};
+
+window.renderThumbnail = function (variant) {
+  ov.clearRect(0, 0, W, H);
+  director.stageThumbnail(variant, TIMELINE);
+  renderer.render(scene, camera);
+
+  const specs = (TIMELINE && TIMELINE.thumbnails) || [];
+  const sp = specs[variant - 1] || {};
+  const topTxt = (sp.top_text || (variant === 1 ? '100 LIVES' : (variant === 2 ? '1 LIFE LEFT...' : 'I BROKE FNAF 2'))).toUpperCase();
+  const botTxt = (sp.bottom_text || (variant === 1 ? 'IN FNAF 2!' : (variant === 2 ? 'NIGHT 6' : 'WITH 100 LIVES!'))).toUpperCase();
+
+  if (variant === 1) {
+    drawImpact(ov, topTxt, W * 0.65, 92, 108, '#fde047', '#1a0e38', 22);
+    ov.save(); ov.translate(W * 0.66, 632); ov.rotate(-0.025);
+    ov.beginPath(); ov.roundRect(-260, -48, 520, 96, 16);
+    ov.fillStyle = '#dc2626'; ov.fill(); ov.strokeStyle = '#1a0e38'; ov.lineWidth = 10; ov.stroke();
+    drawImpact(ov, botTxt, 0, 2, 68, '#ffffff', '#1a0e38', 10);
+    ov.restore();
+  } else if (variant === 2) {
+    drawImpact(ov, topTxt, W * 0.62, 92, 96, '#ff4d5a', '#160812', 22);
+    drawImpact(ov, botTxt, W * 0.68, 634, 82, '#fde047', '#160812', 18);
+  } else {
+    drawImpact(ov, topTxt, W * 0.56, 86, 88, '#4ade80', '#1a0e38', 22);
+    drawImpact(ov, botTxt, W * 0.52, 642, 80, '#ffffff', '#1a0e38', 18);
+  }
+};
+
+window.__ENGINE_READY = true;
+</script>
+</body>
+</html>
