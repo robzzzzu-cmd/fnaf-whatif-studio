@@ -7,7 +7,9 @@
       "counter_icon": "heart",
       "counter_start": 100,
       "premise": "You take the night shift at Freddy Fazbear's Pizza (FNAF 2) with a glowing crimson 100 floating above your head. After dying hilariously to The Puppet, Withered Foxy, Toy Bonnie, and Balloon Boy, you realize you keep every memory—turning horror into a chaotic speedrun, leaving the office to explore the pizzeria, befriending The Puppet by repairing her jammed music box, surviving Night 6 on 1 life against Golden Freddy, and seeing a Fazbear's Fright flyer that resets your counter to 100.",
-      "status": "pending"
+      "status": "completed",
+      "completed_at": "2026-12-31T15:52:55.537259+00:00",
+      "youtube_id": "Xcg499YZuvw"
     },
     {
       "id": "ep02_trained_10000_years_fnaf",
