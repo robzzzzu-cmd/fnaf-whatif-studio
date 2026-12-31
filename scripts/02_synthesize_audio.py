@@ -88,35 +88,58 @@ def estimate_word_timings(text: str, duration: float) -> list[dict]:
     return out
 
 
-def synth_gemini_tts(
+def find_silence_split(arr: np.ndarray, sr: int, target_sec: float, window_sec: float = 1.8) -> int:
+    """Snap a proportional scene boundary to the quietest 60ms pause trough within +/- window_sec."""
+    n = len(arr)
+    center = int(target_sec * sr)
+    lo = max(int(0.35 * sr), center - int(window_sec * sr))
+    hi = min(n - int(0.35 * sr), center + int(window_sec * sr))
+    if hi <= lo:
+        return max(0, min(n, center))
+    step = int(0.02 * sr)  # 20ms stride
+    win = int(0.06 * sr)   # 60ms RMS window
+    best_pos = center
+    best_score = float("inf")
+    for pos in range(lo, hi, step):
+        seg = arr[pos : min(n, pos + win)]
+        if len(seg) == 0:
+            continue
+        rms = float(np.sqrt(np.mean(seg * seg)))
+        # Mild proximity preference so equally silent spots stay near proportional boundary
+        dist_pen = 0.004 * abs(pos - center) / (window_sec * sr)
+        score = rms + dist_pen
+        if score < best_score:
+            best_score = score
+            best_pos = pos + win // 2
+    return best_pos
+
+
+def synth_gemini_tts_parts(
     client,
     models: list[str],
+    exhausted_models: set[str],
     voice_name: str,
-    persona: str,
-    text: str,
-    acting_direction: str,
+    scene_items: list[tuple[str, str]],
     dst_wav: Path,
-) -> list[dict]:
+) -> str:
+    """Synthesize 1 or more scenes in a single Gemini 3.8 TTS v1beta request (stays within Free Tier 10 RPD!)."""
     from google.genai import types
     import time
 
-    # Gemini 3.8 TTS treats parts[].text strictly as a verbatim transcript;
-    # keep delivery direction concise in parts[].speech_metadata.style.
-    style = (acting_direction or "energetic engaging YouTube storyteller").strip()[:120]
-    contents = [
-        types.Content(
-            role="user",
-            parts=[
-                types.Part(
-                    text=text,
-                    speech_metadata=types.SpeechMetadata(style=style),
-                )
-            ],
-        )
-    ]
+    parts = []
+    for idx, (text, acting_direction) in enumerate(scene_items):
+        style = (acting_direction or "energetic engaging YouTube storyteller").strip()[:120]
+        spoken = text.strip()
+        if idx < len(scene_items) - 1 and not spoken.endswith("<short pause>"):
+            spoken = f"{spoken} <short pause>"
+        parts.append(types.Part(text=spoken, speech_metadata=types.SpeechMetadata(style=style)))
+
+    contents = [types.Content(role="user", parts=parts)]
 
     last_err = None
     for model_name in models:
+        if model_name in exhausted_models:
+            continue
         for attempt in range(4):
             try:
                 resp = client.models.generate_content(
@@ -164,18 +187,27 @@ def synth_gemini_tts(
                     convert_to_wav_48k_mono(tmp_wav, dst_wav)
                     tmp_wav.unlink(missing_ok=True)
 
-                dur = wav_duration(dst_wav)
-                return estimate_word_timings(text, dur)
+                return model_name
             except Exception as exc:
                 err_str = str(exc)
                 last_err = exc
-                if "limit: 0" in err_str or "404" in err_str or "NOT_FOUND" in err_str:
-                    print(f"[TTS] {model_name} unavailable on this key tier; trying next...", file=sys.stderr)
+                m_delay = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)", err_str)
+                delay_val = float(m_delay.group(1)) if m_delay else 0.0
+                # If daily quota is exhausted or model unavailable, skip immediately — never sleep!
+                if (
+                    "PerDay" in err_str
+                    or "per day" in err_str.lower()
+                    or "limit: 0" in err_str
+                    or "404" in err_str
+                    or "NOT_FOUND" in err_str
+                    or delay_val > 120
+                ):
+                    print(f"[TTS] {model_name} daily quota exhausted or unavailable; switching immediately to next model.", file=sys.stderr)
+                    exhausted_models.add(model_name)
                     break
                 if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "503" in err_str or "UNAVAILABLE" in err_str) and attempt < 3:
-                    m_delay = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)", err_str)
-                    wait_s = min(65.0, float(m_delay.group(1)) + 2.0) if m_delay else (6.0 * (attempt + 1))
-                    print(f"[TTS] {model_name} rate-limited/busy; waiting {wait_s:.0f}s (attempt {attempt + 1}/4)...", file=sys.stderr)
+                    wait_s = min(35.0, delay_val + 2.0) if delay_val > 0 else (8.0 * (attempt + 1))
+                    print(f"[TTS] {model_name} per-minute rate limit/busy; waiting {wait_s:.0f}s (attempt {attempt + 1}/4)...", file=sys.stderr)
                     time.sleep(wait_s)
                     continue
                 print(f"[TTS] Gemini model {model_name} failed ({exc}); trying next...", file=sys.stderr)
@@ -461,78 +493,172 @@ def main():
             http_options=types.HttpOptions(api_version="v1beta"),
         )
 
-    # Step A: Synthesize every line with disk caching
+    # Step A: Synthesize narration (for Gemini 3.8 TTS, batch ~6 scenes per Act = only 5-6 API calls total!)
     timeline_scenes = []
     voice_segments = []
     cursor = 0.25  # small clean lead-in
+    exhausted_models: set[str] = set()
+    active_tts_model = provider
 
-    for s_idx, sc in enumerate(episode["scenes"]):
-        sc_start = cursor
-        sc_words = []
-        # For Gemini TTS, batch all lines in a scene into 1 cohesive voice-acting call (3x fewer API calls + better acting flow!)
-        if provider == "gemini" and len(sc["lines"]) > 1:
-            combined_text = " ".join(ln["text"].strip() for ln in sc["lines"] if ln.get("text"))
-            combined_dir = "; ".join(dict.fromkeys(ln.get("acting_direction", "Expressive storyteller") for ln in sc["lines"]))
-            work_items = [{"text": combined_text, "acting_direction": combined_dir, "pause": float(sc["lines"][-1].get("pause", 0.25))}]
-        else:
-            work_items = sc["lines"]
+    if provider == "gemini":
+        all_scenes = episode["scenes"]
+        batch_size = 6  # ~34 scenes / 6 = 6 requests total (fits inside Free Tier 10 RPD!)
+        for b_start in range(0, len(all_scenes), batch_size):
+            batch = all_scenes[b_start : b_start + batch_size]
+            act_num = (b_start // batch_size) + 1
+            total_acts = math.ceil(len(all_scenes) / batch_size)
 
-        for l_idx, ln in enumerate(work_items):
-            text = ln["text"]
-            direction = ln.get("acting_direction", "Expressive storyteller")
-            pause = float(ln.get("pause", 0.24))
+            scene_texts = []
+            scene_items = []
+            for sc in batch:
+                txt = " ".join(ln["text"].strip() for ln in sc["lines"] if ln.get("text"))
+                direction = "; ".join(dict.fromkeys(ln.get("acting_direction", "Expressive storyteller") for ln in sc["lines"]))
+                scene_texts.append(txt)
+                scene_items.append((txt, direction))
 
-            key_raw = f"{provider}|{gemini_models[0]}|{gemini_voice}|{direction}|{text}"
+            key_raw = f"gemini_act|{gemini_voice}|" + "|".join(f"{t}::{d}" for t, d in scene_items)
             h = hashlib.sha1(key_raw.encode("utf-8")).hexdigest()[:16]
-            wav_path = cache_dir / f"{h}.wav"
-            meta_path = cache_dir / f"{h}.json"
+            act_wav = cache_dir / f"act_{h}.wav"
 
-            if wav_path.exists() and meta_path.exists():
-                rel_words = load_json(meta_path)
+            batch_ok = False
+            if act_wav.exists():
+                batch_ok = True
+                print(f"[Audio] Act {act_num}/{total_acts} loaded from cache.")
             else:
                 try:
-                    if provider == "gemini":
-                        rel_words = synth_gemini_tts(
-                            gemini_client, gemini_models, gemini_voice, gemini_persona, text, direction, wav_path
-                        )
-                    elif provider == "elevenlabs":
-                        rel_words = synth_elevenlabs(text, wav_path, eleven_voice)
-                    elif provider == "synthetic":
-                        rel_words = synth_synthetic_voice(text, wav_path, sr=sr)
-                    else:
-                        rel_words = synth_edge_tts(text, edge_voice, wav_path)
+                    used_model = synth_gemini_tts_parts(
+                        gemini_client, gemini_models, exhausted_models, gemini_voice, scene_items, act_wav
+                    )
+                    active_tts_model = used_model
+                    batch_ok = True
+                    print(f"[Audio] Synthesized Act {act_num}/{total_acts} ({len(batch)} scenes) with {used_model} ({wav_duration(act_wav):.1f}s)")
                 except Exception as exc:
-                    print(f"[TTS] Provider '{provider}' failed on {sc['id']}:{l_idx} ({exc}); trying fallback...", file=sys.stderr)
+                    print(f"[TTS] Act {act_num}/{total_acts} Gemini batch failed ({exc}); falling back per scene.", file=sys.stderr)
+
+            if batch_ok:
+                rate, data = wavfile.read(str(act_wav))
+                if data.ndim > 1:
+                    data = data.mean(axis=1)
+                arr = data.astype(np.float32) / 32768.0
+                act_dur = len(arr) / float(rate)
+
+                # Compute proportional character weights per scene & snap split points to natural silence troughs
+                weights = [max(1, len(strip_vocal_tags(t))) for t in scene_texts]
+                total_w = float(sum(weights))
+                splits = [0]
+                cum_w = 0.0
+                for wi in range(len(batch) - 1):
+                    cum_w += weights[wi]
+                    target_t = act_dur * (cum_w / total_w)
+                    sp = find_silence_split(arr, rate, target_t, window_sec=1.8)
+                    sp = max(splits[-1] + int(0.4 * rate), min(len(arr) - int(0.4 * rate), sp))
+                    splits.append(sp)
+                splits.append(len(arr))
+
+                for bi, sc in enumerate(batch):
+                    s_idx = b_start + bi
+                    sc_start = cursor
+                    seg_arr = arr[splits[bi] : splits[bi + 1]]
+                    seg_wav = cache_dir / f"seg_{h}_{bi}.wav"
+                    wavfile.write(str(seg_wav), rate, np.clip(seg_arr * 32767.0, -32768, 32767).astype(np.int16))
+                    dur = len(seg_arr) / float(rate)
+                    rel_words = estimate_word_timings(scene_texts[bi], dur)
+                    sc_words = [
+                        {"word": w["word"], "start": round(cursor + w["start"], 3), "end": round(cursor + w["end"], 3)}
+                        for w in rel_words
+                    ]
+                    voice_segments.append((cursor, seg_wav))
+                    cursor += dur + 0.16
+                    sc_end = max(sc_start + 1.8, cursor)
+                    cursor = sc_end
+
+                    sc_out = dict(sc)
+                    sc_out["index"] = s_idx
+                    sc_out["start"] = round(sc_start, 3)
+                    sc_out["end"] = round(sc_end, 3)
+                    sc_out["duration"] = round(sc_end - sc_start, 3)
+                    sc_out["captions"] = group_caption_cards(sc_words, max_words=4)
+                    timeline_scenes.append(sc_out)
+                continue
+
+            # Fallback per scene if all Gemini models were unavailable for this Act
+            for bi, sc in enumerate(batch):
+                s_idx = b_start + bi
+                sc_start = cursor
+                txt = scene_texts[bi]
+                fb_wav = cache_dir / f"fb_{h}_{bi}.wav"
+                try:
+                    rel_words = synth_edge_tts(txt, edge_voice, fb_wav)
+                except Exception:
+                    rel_words = synth_synthetic_voice(txt, fb_wav, sr=sr)
+                dur = wav_duration(fb_wav)
+                sc_words = [
+                    {"word": w["word"], "start": round(cursor + w["start"], 3), "end": round(cursor + w["end"], 3)}
+                    for w in rel_words
+                ]
+                voice_segments.append((cursor, fb_wav))
+                cursor += dur + 0.20
+                sc_end = max(sc_start + 1.8, cursor)
+                cursor = sc_end
+                sc_out = dict(sc)
+                sc_out["index"] = s_idx
+                sc_out["start"] = round(sc_start, 3)
+                sc_out["end"] = round(sc_end, 3)
+                sc_out["duration"] = round(sc_end - sc_start, 3)
+                sc_out["captions"] = group_caption_cards(sc_words, max_words=4)
+                timeline_scenes.append(sc_out)
+    else:
+        for s_idx, sc in enumerate(episode["scenes"]):
+            sc_start = cursor
+            sc_words = []
+            for l_idx, ln in enumerate(sc["lines"]):
+                text = ln["text"]
+                direction = ln.get("acting_direction", "Expressive storyteller")
+                pause = float(ln.get("pause", 0.24))
+
+                key_raw = f"{provider}|{direction}|{text}"
+                h = hashlib.sha1(key_raw.encode("utf-8")).hexdigest()[:16]
+                wav_path = cache_dir / f"{h}.wav"
+                meta_path = cache_dir / f"{h}.json"
+
+                if wav_path.exists() and meta_path.exists():
+                    rel_words = load_json(meta_path)
+                else:
                     try:
-                        rel_words = synth_edge_tts(text, edge_voice, wav_path) if provider != "edge-tts" else synth_synthetic_voice(text, wav_path, sr=sr)
-                    except Exception as exc2:
-                        print(f"[TTS] Secondary fallback failed ({exc2}); using offline synthetic track.", file=sys.stderr)
+                        if provider == "elevenlabs":
+                            rel_words = synth_elevenlabs(text, wav_path, eleven_voice)
+                        elif provider == "synthetic":
+                            rel_words = synth_synthetic_voice(text, wav_path, sr=sr)
+                        else:
+                            rel_words = synth_edge_tts(text, edge_voice, wav_path)
+                    except Exception as exc:
+                        print(f"[TTS] Provider '{provider}' failed on {sc['id']}:{l_idx} ({exc}); using offline synthetic track.", file=sys.stderr)
                         rel_words = synth_synthetic_voice(text, wav_path, sr=sr)
-                with open(meta_path, "w", encoding="utf-8") as mf:
-                    json.dump(rel_words, mf)
+                    with open(meta_path, "w", encoding="utf-8") as mf:
+                        json.dump(rel_words, mf)
 
-            dur = wav_duration(wav_path)
-            for w in rel_words:
-                sc_words.append({
-                    "word": w["word"],
-                    "start": round(cursor + w["start"], 3),
-                    "end": round(cursor + w["end"], 3),
-                })
-            voice_segments.append((cursor, wav_path))
-            cursor += dur + pause
-        if (s_idx + 1) % 5 == 0 or s_idx == len(episode["scenes"]) - 1:
-            print(f"[Audio] Synthesized scene {s_idx + 1}/{len(episode['scenes'])} ({cursor:.1f}s so far)")
+                dur = wav_duration(wav_path)
+                for w in rel_words:
+                    sc_words.append({
+                        "word": w["word"],
+                        "start": round(cursor + w["start"], 3),
+                        "end": round(cursor + w["end"], 3),
+                    })
+                voice_segments.append((cursor, wav_path))
+                cursor += dur + pause
+            if (s_idx + 1) % 5 == 0 or s_idx == len(episode["scenes"]) - 1:
+                print(f"[Audio] Synthesized scene {s_idx + 1}/{len(episode['scenes'])} ({cursor:.1f}s so far)")
 
-        sc_end = max(sc_start + 1.8, cursor + 0.18)
-        cursor = sc_end
+            sc_end = max(sc_start + 1.8, cursor + 0.18)
+            cursor = sc_end
 
-        sc_out = dict(sc)
-        sc_out["index"] = s_idx
-        sc_out["start"] = round(sc_start, 3)
-        sc_out["end"] = round(sc_end, 3)
-        sc_out["duration"] = round(sc_end - sc_start, 3)
-        sc_out["captions"] = group_caption_cards(sc_words, max_words=4)
-        timeline_scenes.append(sc_out)
+            sc_out = dict(sc)
+            sc_out["index"] = s_idx
+            sc_out["start"] = round(sc_start, 3)
+            sc_out["end"] = round(sc_end, 3)
+            sc_out["duration"] = round(sc_end - sc_start, 3)
+            sc_out["captions"] = group_caption_cards(sc_words, max_words=4)
+            timeline_scenes.append(sc_out)
 
     total_sec = round(cursor + 0.6, 3)
     print(f"[Audio] Total assembled runtime: {total_sec:.2f}s ({total_sec/60:.2f} min) across {len(timeline_scenes)} scenes.")
@@ -633,7 +759,7 @@ def main():
         "description": episode["description"],
         "tags": episode["tags"],
         "counter_icon": episode.get("counter_icon", "heart"),
-        "tts_provider": provider,
+        "tts_provider": active_tts_model,
         "fps": cfg["episode"]["fps"],
         "duration": total_sec,
         "chapters": chapters_out,
