@@ -107,59 +107,67 @@ def synth_gemini_tts(
     )
 
     last_err = None
+    import time
     for model_name in models:
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_modalities=["AUDIO"],
-                    speech_config=types.SpeechConfig(
-                        voice_config=types.VoiceConfig(
-                            prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                                voice_name=voice_name
+        for attempt in range(3):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_modalities=["AUDIO"],
+                        speech_config=types.SpeechConfig(
+                            voice_config=types.VoiceConfig(
+                                prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                                    voice_name=voice_name
+                                )
                             )
-                        )
+                        ),
                     ),
-                ),
-            )
-            audio_part = None
-            for cand in (resp.candidates or []):
-                for part in (cand.content.parts or []):
-                    if getattr(part, "inline_data", None) and part.inline_data.data:
-                        audio_part = part.inline_data
+                )
+                audio_part = None
+                for cand in (resp.candidates or []):
+                    for part in (cand.content.parts or []):
+                        if getattr(part, "inline_data", None) and part.inline_data.data:
+                            audio_part = part.inline_data
+                            break
+                    if audio_part:
                         break
-                if audio_part:
-                    break
-            if not audio_part:
-                raise RuntimeError(f"No audio inline_data returned by {model_name}")
+                if not audio_part:
+                    raise RuntimeError(f"No audio inline_data returned by {model_name}")
 
-            raw_bytes = audio_part.data
-            mime = (audio_part.mime_type or "").lower()
-            tmp_raw = dst_wav.with_suffix(".raw_in")
+                raw_bytes = audio_part.data
+                mime = (audio_part.mime_type or "").lower()
+                tmp_raw = dst_wav.with_suffix(".raw_in")
 
-            if "l16" in mime or "pcm" in mime or not (raw_bytes[:4] in (b"RIFF", b"ID3\x03", b"OggS", b"fLaC")):
-                # Raw 16-bit signed PCM (default 24000 Hz mono from Gemini TTS)
-                rate_match = re.search(r"rate=(\d+)", mime)
-                sr = int(rate_match.group(1)) if rate_match else 24000
-                tmp_wav = dst_wav.with_suffix(".pcm.wav")
-                with wave.open(str(tmp_wav), "wb") as wf:
-                    wf.setnchannels(1)
-                    wf.setsampwidth(2)
-                    wf.setframerate(sr)
-                    wf.writeframes(raw_bytes)
-                convert_to_wav_48k_mono(tmp_wav, dst_wav)
-                tmp_wav.unlink(missing_ok=True)
-            else:
-                tmp_raw.write_bytes(raw_bytes)
-                convert_to_wav_48k_mono(tmp_raw, dst_wav)
-                tmp_raw.unlink(missing_ok=True)
+                if "l16" in mime or "pcm" in mime or not (raw_bytes[:4] in (b"RIFF", b"ID3\x03", b"OggS", b"fLaC")):
+                    rate_match = re.search(r"rate=(\d+)", mime)
+                    sr = int(rate_match.group(1)) if rate_match else 24000
+                    tmp_wav = dst_wav.with_suffix(".pcm.wav")
+                    with wave.open(str(tmp_wav), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr)
+                        wf.writeframes(raw_bytes)
+                    convert_to_wav_48k_mono(tmp_wav, dst_wav)
+                    tmp_wav.unlink(missing_ok=True)
+                else:
+                    tmp_raw.write_bytes(raw_bytes)
+                    convert_to_wav_48k_mono(tmp_raw, dst_wav)
+                    tmp_raw.unlink(missing_ok=True)
 
-            dur = wav_duration(dst_wav)
-            return estimate_word_timings(text, dur)
-        except Exception as exc:
-            print(f"[TTS] Gemini model {model_name} failed ({exc}); trying next...", file=sys.stderr)
-            last_err = exc
+                dur = wav_duration(dst_wav)
+                return estimate_word_timings(text, dur)
+            except Exception as exc:
+                err_str = str(exc)
+                last_err = exc
+                if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "503" in err_str) and attempt < 2:
+                    wait_s = 3.0 * (attempt + 1)
+                    print(f"[TTS] {model_name} rate-limited/busy; retrying in {wait_s:.0f}s...", file=sys.stderr)
+                    time.sleep(wait_s)
+                    continue
+                print(f"[TTS] Gemini model {model_name} failed ({exc}); trying next...", file=sys.stderr)
+                break
 
     raise RuntimeError(f"Gemini TTS failed: {last_err}")
 
@@ -427,7 +435,7 @@ def main():
     gemini_models = [
         cfg["gemini"].get("tts_model", "gemini-3.8-flash-tts"),
         cfg["gemini"].get("tts_fallback_model", "gemini-3.8-flash-lite-tts"),
-    ]
+    ] + list(cfg["gemini"].get("tts_extra_fallbacks", []))
     gemini_voice = cfg["gemini"].get("tts_voice", "Charon")
     gemini_persona = cfg["gemini"].get("tts_narrator_persona", "Expressive YouTube storyteller.")
     edge_voice = cfg["audio"].get("edge_tts_fallback_voice", "en-US-AndrewMultilingualNeural")
