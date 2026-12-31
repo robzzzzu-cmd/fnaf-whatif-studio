@@ -109,7 +109,7 @@ def synth_gemini_tts(
     last_err = None
     import time
     for model_name in models:
-        for attempt in range(3):
+        for attempt in range(4):
             try:
                 resp = client.models.generate_content(
                     model=model_name,
@@ -161,9 +161,13 @@ def synth_gemini_tts(
             except Exception as exc:
                 err_str = str(exc)
                 last_err = exc
-                if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "503" in err_str) and attempt < 2:
-                    wait_s = 3.0 * (attempt + 1)
-                    print(f"[TTS] {model_name} rate-limited/busy; retrying in {wait_s:.0f}s...", file=sys.stderr)
+                if "limit: 0" in err_str or "404" in err_str or "NOT_FOUND" in err_str:
+                    print(f"[TTS] {model_name} unavailable on this key tier; trying next...", file=sys.stderr)
+                    break
+                if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "503" in err_str or "UNAVAILABLE" in err_str) and attempt < 3:
+                    m_delay = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)", err_str)
+                    wait_s = min(65.0, float(m_delay.group(1)) + 2.0) if m_delay else (6.0 * (attempt + 1))
+                    print(f"[TTS] {model_name} rate-limited/busy; waiting {wait_s:.0f}s (attempt {attempt + 1}/4)...", file=sys.stderr)
                     time.sleep(wait_s)
                     continue
                 print(f"[TTS] Gemini model {model_name} failed ({exc}); trying next...", file=sys.stderr)
@@ -453,7 +457,15 @@ def main():
     for s_idx, sc in enumerate(episode["scenes"]):
         sc_start = cursor
         sc_words = []
-        for l_idx, ln in enumerate(sc["lines"]):
+        # For Gemini TTS, batch all lines in a scene into 1 cohesive voice-acting call (3x fewer API calls + better acting flow!)
+        if provider == "gemini" and len(sc["lines"]) > 1:
+            combined_text = " ".join(ln["text"].strip() for ln in sc["lines"] if ln.get("text"))
+            combined_dir = "; ".join(dict.fromkeys(ln.get("acting_direction", "Expressive storyteller") for ln in sc["lines"]))
+            work_items = [{"text": combined_text, "acting_direction": combined_dir, "pause": float(sc["lines"][-1].get("pause", 0.25))}]
+        else:
+            work_items = sc["lines"]
+
+        for l_idx, ln in enumerate(work_items):
             text = ln["text"]
             direction = ln.get("acting_direction", "Expressive storyteller")
             pause = float(ln.get("pause", 0.24))
@@ -496,6 +508,8 @@ def main():
                 })
             voice_segments.append((cursor, wav_path))
             cursor += dur + pause
+        if (s_idx + 1) % 5 == 0 or s_idx == len(episode["scenes"]) - 1:
+            print(f"[Audio] Synthesized scene {s_idx + 1}/{len(episode['scenes'])} ({cursor:.1f}s so far)")
 
         sc_end = max(sc_start + 1.8, cursor + 0.18)
         cursor = sc_end

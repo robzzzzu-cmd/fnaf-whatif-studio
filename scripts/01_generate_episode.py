@@ -427,34 +427,46 @@ def generate_with_gemini(topic: dict, cfg: dict) -> dict:
     prompt = build_prompt(topic, cfg)
     models = [cfg["gemini"]["director_model"]] + list(cfg["gemini"].get("director_fallbacks", []))
 
+    import time
     last_err = None
     for model_name in models:
-        print(f"[Director] Generating episode '{topic['title_seed']}' with {model_name} ...")
-        try:
-            # Note: Do NOT pass legacy thinkingBudget to Gemini 4 models!
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.85,
-                    max_output_tokens=16384,
-                ),
-            )
-            raw_text = (resp.text or "").strip()
-            # Strip markdown fences if the model wrapped JSON
-            if raw_text.startswith("```"):
-                raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
-                raw_text = re.sub(r"\s*```$", "", raw_text)
-            parsed = json.loads(raw_text)
-            sanitized = sanitize_episode(parsed, topic, cfg)
-            sanitized["generator_model"] = model_name
-            total_words = sum(len(ln["text"].split()) for s in sanitized["scenes"] for ln in s["lines"])
-            print(f"[Director] Success with {model_name}: {len(sanitized['scenes'])} scenes, ~{total_words} words, {len(sanitized['shorts'])} Shorts.")
-            return sanitized
-        except Exception as exc:
-            print(f"[Director] Warning: {model_name} failed ({exc}); trying fallback...", file=sys.stderr)
-            last_err = exc
+        for attempt in range(3):
+            print(f"[Director] Generating episode '{topic['title_seed']}' with {model_name} (attempt {attempt + 1}/3) ...")
+            try:
+                # Note: Do NOT pass legacy thinkingBudget to Gemini 3.8/4 models!
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.85,
+                        max_output_tokens=16384,
+                    ),
+                )
+                raw_text = (resp.text or "").strip()
+                # Strip markdown fences if the model wrapped JSON
+                if raw_text.startswith("```"):
+                    raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+                    raw_text = re.sub(r"\s*```$", "", raw_text)
+                parsed = json.loads(raw_text)
+                sanitized = sanitize_episode(parsed, topic, cfg)
+                sanitized["generator_model"] = model_name
+                total_words = sum(len(ln["text"].split()) for s in sanitized["scenes"] for ln in s["lines"])
+                print(f"[Director] Success with {model_name}: {len(sanitized['scenes'])} scenes, ~{total_words} words, {len(sanitized['shorts'])} Shorts.")
+                return sanitized
+            except Exception as exc:
+                err_str = str(exc)
+                last_err = exc
+                if ("503" in err_str or "UNAVAILABLE" in err_str or "overloaded" in err_str.lower()) and attempt < 2:
+                    wait_s = 8 * (attempt + 1)
+                    print(f"[Director] {model_name} temporarily busy (503); retrying in {wait_s}s...", file=sys.stderr)
+                    time.sleep(wait_s)
+                    continue
+                if "limit: 0" in err_str or "404" in err_str or "NOT_FOUND" in err_str:
+                    print(f"[Director] {model_name} unavailable on this key tier; skipping to next fallback.", file=sys.stderr)
+                    break
+                print(f"[Director] Warning: {model_name} failed ({exc}); trying fallback...", file=sys.stderr)
+                break
 
     raise SystemExit(f"[ERROR] All Gemini director models failed. Last error: {last_err}")
 

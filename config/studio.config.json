@@ -1,10 +1,10 @@
 {
   "gemini": {
-    "director_model": "gemini-4-neon",
-    "director_fallbacks": ["gemini-4-carbon", "gemini-3.8-flash", "gemini-2.5-flash"],
+    "director_model": "gemini-3.8-flash",
+    "director_fallbacks": ["gemini-3.8-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-4-neon"],
     "tts_model": "gemini-3.8-flash-tts",
     "tts_fallback_model": "gemini-3.8-flash-lite-tts",
-    "tts_extra_fallbacks": ["gemini-2.5-flash-preview-tts"],
+    "tts_extra_fallbacks": [],
     "tts_voice": "Charon",
     "tts_narrator_persona": "Energetic, expressive young storyteller in the style of viral YouTube 'What If' animated channels (like TOI Histoire). Crisp pacing, witty comedic timing, authentic whispers during scary moments, breathless urgency during chases, and warm emotion on twists."
   },
