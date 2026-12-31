@@ -440,7 +440,7 @@ def generate_with_gemini(topic: dict, cfg: dict) -> dict:
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         temperature=0.85,
-                        max_output_tokens=16384,
+                        max_output_tokens=32768,
                     ),
                 )
                 raw_text = (resp.text or "").strip()
