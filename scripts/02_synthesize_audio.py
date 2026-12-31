@@ -98,22 +98,30 @@ def synth_gemini_tts(
     dst_wav: Path,
 ) -> list[dict]:
     from google.genai import types
+    import time
 
-    prompt = (
-        f"Voice Persona: {persona}\n"
-        f"Acting Direction: {acting_direction}\n"
-        f"Read the following script line aloud with natural pacing and emotion. Do not add commentary:\n"
-        f"{text}"
-    )
+    # Gemini 3.8 TTS treats parts[].text strictly as a verbatim transcript;
+    # keep delivery direction concise in parts[].speech_metadata.style.
+    style = (acting_direction or "energetic engaging YouTube storyteller").strip()[:120]
+    contents = [
+        types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    text=text,
+                    speech_metadata=types.SpeechMetadata(style=style),
+                )
+            ],
+        )
+    ]
 
     last_err = None
-    import time
     for model_name in models:
         for attempt in range(4):
             try:
                 resp = client.models.generate_content(
                     model=model_name,
-                    contents=prompt,
+                    contents=contents,
                     config=types.GenerateContentConfig(
                         response_modalities=["AUDIO"],
                         speech_config=types.SpeechConfig(
@@ -140,7 +148,11 @@ def synth_gemini_tts(
                 mime = (audio_part.mime_type or "").lower()
                 tmp_raw = dst_wav.with_suffix(".raw_in")
 
-                if "l16" in mime or "pcm" in mime or not (raw_bytes[:4] in (b"RIFF", b"ID3\x03", b"OggS", b"fLaC")):
+                if raw_bytes[:4] in (b"RIFF", b"ID3\x03", b"OggS", b"fLaC") or "wav" in mime:
+                    tmp_raw.write_bytes(raw_bytes)
+                    convert_to_wav_48k_mono(tmp_raw, dst_wav)
+                    tmp_raw.unlink(missing_ok=True)
+                else:
                     rate_match = re.search(r"rate=(\d+)", mime)
                     sr = int(rate_match.group(1)) if rate_match else 24000
                     tmp_wav = dst_wav.with_suffix(".pcm.wav")
@@ -151,10 +163,6 @@ def synth_gemini_tts(
                         wf.writeframes(raw_bytes)
                     convert_to_wav_48k_mono(tmp_wav, dst_wav)
                     tmp_wav.unlink(missing_ok=True)
-                else:
-                    tmp_raw.write_bytes(raw_bytes)
-                    convert_to_wav_48k_mono(tmp_raw, dst_wav)
-                    tmp_raw.unlink(missing_ok=True)
 
                 dur = wav_duration(dst_wav)
                 return estimate_word_timings(text, dur)
@@ -447,7 +455,11 @@ def main():
 
     if provider == "gemini":
         from google import genai
-        gemini_client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+        from google.genai import types
+        gemini_client = genai.Client(
+            api_key=os.environ["GEMINI_API_KEY"].strip(),
+            http_options=types.HttpOptions(api_version="v1beta"),
+        )
 
     # Step A: Synthesize every line with disk caching
     timeline_scenes = []

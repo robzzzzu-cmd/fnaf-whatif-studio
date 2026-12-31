@@ -126,9 +126,49 @@ jobs:
           path: output/shards/shard_*.mp4
           retention-days: 2
 
+  render-short:
+    name: 2b. Render Vertical Short #${{ matrix.short_idx }}
+    needs: plan-and-audio
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        short_idx: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Chrome & Node dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation fonts-dejavu-core
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+            sudo apt-get install -y /tmp/chrome.deb
+          fi
+          npm install --no-audit --no-fund
+
+      - name: Download Episode Plan & Audio
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-plan
+          path: output
+
+      - name: Render Native 9:16 Vertical Short #${{ matrix.short_idx }}
+        run: node scripts/03_render_video.js --mode shorts --short-idx ${{ matrix.short_idx }} --workers 2
+
+      - name: Upload Vertical Short #${{ matrix.short_idx }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vertical-short-${{ matrix.short_idx }}
+          path: output/short_*.mp4
+          retention-days: 2
+
   assemble-and-shorts:
-    name: 3. Assemble Full Episode + 3 Vertical Shorts + 3 Thumbnails
-    needs: [plan-and-audio, render-shard]
+    name: 3. Assemble Full Episode + 3 Thumbnails + Bundle
+    needs: [plan-and-audio, render-shard, render-short]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,14 +199,18 @@ jobs:
           path: output/shards
           merge-multiple: true
 
+      - name: Download All 3 Vertical Shorts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vertical-short-*
+          path: output
+          merge-multiple: true
+
       - name: Concatenate Shards & Mux Master Audio
         run: node scripts/03_render_video.js --mode concat
 
       - name: Render 3 Custom 16:9 Thumbnails
         run: node scripts/03_render_video.js --mode thumbnails
-
-      - name: Render 3 Native 9:16 Vertical YouTube Shorts
-        run: node scripts/03_render_video.js --mode shorts --workers 2
 
       - name: Upload Complete Episode Bundle (Full MP4 + 3 Shorts + 3 Thumbnails)
         uses: actions/upload-artifact@v4

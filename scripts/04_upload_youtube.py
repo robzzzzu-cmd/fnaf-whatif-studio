@@ -56,16 +56,13 @@ def build_youtube_client():
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
+    # Omit scopes= so Google OAuth refreshes using the exact scope(s) granted to the user's refresh token
     creds = Credentials(
         token=None,
         refresh_token=rtok,
         token_uri="https://oauth2.googleapis.com/token",
         client_id=cid,
         client_secret=csec,
-        scopes=[
-            "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube",
-        ],
     )
     creds.refresh(Request())
     return build("youtube", "v3", credentials=creds)
