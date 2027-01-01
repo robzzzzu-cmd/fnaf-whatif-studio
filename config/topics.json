@@ -29,7 +29,9 @@
       "counter_icon": "clock",
       "counter_start": 5,
       "premise": "Your Fazbear security watch lets you freeze time for 5 seconds once per minute. At first you use it to dodge Toy Chica and steal Balloon Boy's propeller hat—until you realize Golden Freddy can still move inside frozen time.",
-      "status": "pending"
+      "status": "completed",
+      "completed_at": "2027-01-01T21:44:27.161744+00:00",
+      "youtube_id": "qbqdGUcnCMo"
     },
     {
       "id": "ep04_100_days_locked_pizzeria",
