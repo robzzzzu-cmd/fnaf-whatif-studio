@@ -33,6 +33,7 @@ jobs:
           node --check engine/char_cards.js
           node --check engine/sets_v3.js
           node --check engine/director.js
+          node --check engine/thumbnails_toi.js
 
       - name: Offline End-to-End Dry-Run Render (Landscape + Short + Thumbnails)
         run: |

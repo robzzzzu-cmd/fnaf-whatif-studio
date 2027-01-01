@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>FNAF What If Studio — Universal V3 Hybrid TOI Engine</title>
+<title>FNAF What If Studio — Universal V4 Hybrid TOI Engine</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0a1a; position: relative; }
@@ -21,10 +21,12 @@ import {
   createPuppetCard, createMangleCard, createBearCard, createCounterBadgeV3,
 } from './char_cards.js';
 import {
-  createOfficeSetV3, createDiningSetV3, createPartsServiceSetV3,
-  createPrizeSetV3, createSunriseExitSetV3, createBusStopSetV3,
+  createOfficeSetV3, createHallwayCorridorSetV3, createDiningSetV3,
+  createPartsServiceSetV3, createPrizeSetV3, createVentShaftSetV3,
+  createSunriseExitSetV3, createBusStopSetV3,
 } from './sets_v3.js';
 import { createDirector } from './director.js';
+import { renderToiThumbnail } from './thumbnails_toi.js';
 
 const glCanvas = document.getElementById('gl');
 const ovCanvas = document.getElementById('overlay');
@@ -50,9 +52,10 @@ renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(44, W / H, 0.1, 100);
+// Near plane 0.25 (2.5x higher WebGL depth precision -> eliminates distant z-fighting!)
+const camera = new THREE.PerspectiveCamera(44, W / H, 0.25, 95);
 
-const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2e2348, 1.35);
+const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2e2348, 1.40);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe8c2, 2.8);
 sun.position.set(-5.5, 9.0, 6.5);
@@ -67,9 +70,11 @@ scene.add(sun);
 
 const sets = {
   office: createOfficeSetV3(),
+  hallway_corridor: createHallwayCorridorSetV3(),
   dining: createDiningSetV3(),
   parts_service: createPartsServiceSetV3(),
   prize_corner: createPrizeSetV3(),
+  vent_shaft: createVentShaftSetV3(),
   sunrise_exit: createSunriseExitSetV3(),
   bus_stop: createBusStopSetV3(),
 };
@@ -133,11 +138,61 @@ function drawRewindOverlay(c, r, t) {
   }
 }
 
-function drawSixAMOverlay(c, flip, t) {
+function drawSixAMOverlay(c, flip) {
   c.fillStyle = '#0c0918'; c.fillRect(0, 0, W, H);
   const sc = Math.min(1, W / 1280);
   drawImpact(c, flip < 0.5 ? '5:59 AM' : '6:00 AM', W / 2, H / 2 - 18, Math.round(140 * sc), '#fde047', '#713f12', 16);
   if (flip >= 0.5) drawImpact(c, 'NIGHT SURVIVED!', W / 2, H / 2 + 92, Math.round(44 * sc), '#4ade80', '#052e16', 10);
+}
+
+function drawTimeFreezeOverlay(c, p, t) {
+  // Subtle icy-cyan radial frame vignette
+  c.save();
+  const rg = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.32, W / 2, H / 2, Math.max(W, H) * 0.72);
+  rg.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
+  rg.addColorStop(1, 'rgba(14, 165, 233, 0.34)');
+  c.fillStyle = rg;
+  c.fillRect(0, 0, W, H);
+
+  // Expanding dramatic freeze shockwave ring at beat start!
+  if (p < 0.32) {
+    const k = p / 0.32;
+    const rad = k * Math.max(W, H) * 0.85;
+    c.strokeStyle = `rgba(186, 230, 253, ${(1 - k) * 0.85})`;
+    c.lineWidth = Math.max(4, (1 - k) * 28);
+    c.beginPath(); c.arc(W / 2, H / 2, rad, 0, Math.PI * 2); c.stroke();
+  }
+
+  // Suspended frozen dust sparkles
+  c.fillStyle = 'rgba(224, 242, 254, 0.65)';
+  for (let i = 0; i < 18; i++) {
+    const sx = ((i * 197 + 83) % W);
+    const sy = ((i * 131 + 47) % H);
+    const r = 2.5 + (i % 3) * 1.5;
+    c.beginPath(); c.arc(sx, sy, r, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+}
+
+function drawSpeedLinesOverlay(c, t) {
+  c.save();
+  c.translate(W / 2, H / 2);
+  const count = 28;
+  const maxR = Math.hypot(W, H) * 0.56;
+  const minR = Math.min(W, H) * 0.36;
+  const seed = Math.floor(t * 16);
+  c.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  c.lineCap = 'round';
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + ((seed % 5) * 0.04);
+    const r0 = minR + ((i * 47 + seed * 19) % 90);
+    c.lineWidth = 2 + (i % 3) * 1.6;
+    c.beginPath();
+    c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    c.lineTo(Math.cos(a) * maxR, Math.sin(a) * maxR);
+    c.stroke();
+  }
+  c.restore();
 }
 
 // Bold viral vertical Shorts captions (ONLY rendered in 9:16 Short mode!)
@@ -222,11 +277,13 @@ window.renderFrame = function (t) {
   if (cue.rewind) {
     drawRewindOverlay(ov, cue.rewind, t);
   } else if (cue.sixAM) {
-    drawSixAMOverlay(ov, cue.sixAM.flip, t);
+    drawSixAMOverlay(ov, cue.sixAM.flip);
   } else {
     renderer.render(scene, camera);
-    if (cue.itsMe) {
-      ov.fillStyle = 'rgba(255,255,255,0.22)';
+    if (cue.timeFreeze) drawTimeFreezeOverlay(ov, cue.timeFreeze.p, t);
+    if (cue.speedLines) drawSpeedLinesOverlay(ov, t);
+    if (cue.itsMe && Math.sin(t * 26) > 0.25) {
+      ov.fillStyle = 'rgba(255,255,255,0.28)';
       ov.font = `900 ${Math.round(W * 0.12)}px monospace`;
       ov.textAlign = 'center'; ov.textBaseline = 'middle';
       ov.fillText("IT'S ME", W / 2, H * 0.34);
@@ -234,38 +291,17 @@ window.renderFrame = function (t) {
   }
 
   if (MODE === 'short') {
-    // Top viral Shorts hook banner + bottom animated karaoke captions!
     if (SHORT_META && SHORT_META.banner_text) {
-      drawImpact(ov, SHORT_META.banner_text.toUpperCase(), W / 2, 175, 58, '#fde047', '#1a0e38', 15);
+      drawImpact(ov, SHORT_META.banner_text.toUpperCase(), W / 2, 175, 56, '#fde047', '#1a0e38', 15);
     }
     drawShortCaptions(ov, sc, t);
   }
 };
 
 window.renderThumbnail = function (variant) {
-  ov.clearRect(0, 0, W, H);
-  director.stageThumbnail(variant, TIMELINE);
+  director.stageThumbnailBackdrop(variant);
   renderer.render(scene, camera);
-
-  const specs = (TIMELINE && TIMELINE.thumbnails) || [];
-  const sp = specs[variant - 1] || {};
-  const topTxt = (sp.top_text || (variant === 1 ? '100 LIVES' : (variant === 2 ? '1 LIFE LEFT...' : 'I BROKE FNAF 2'))).toUpperCase();
-  const botTxt = (sp.bottom_text || (variant === 1 ? 'IN FNAF 2!' : (variant === 2 ? 'NIGHT 6' : 'WITH 100 LIVES!'))).toUpperCase();
-
-  if (variant === 1) {
-    drawImpact(ov, topTxt, W * 0.65, 92, 108, '#fde047', '#1a0e38', 22);
-    ov.save(); ov.translate(W * 0.66, 632); ov.rotate(-0.025);
-    ov.beginPath(); ov.roundRect(-260, -48, 520, 96, 16);
-    ov.fillStyle = '#dc2626'; ov.fill(); ov.strokeStyle = '#1a0e38'; ov.lineWidth = 10; ov.stroke();
-    drawImpact(ov, botTxt, 0, 2, 68, '#ffffff', '#1a0e38', 10);
-    ov.restore();
-  } else if (variant === 2) {
-    drawImpact(ov, topTxt, W * 0.62, 92, 96, '#ff4d5a', '#160812', 22);
-    drawImpact(ov, botTxt, W * 0.68, 634, 82, '#fde047', '#160812', 18);
-  } else {
-    drawImpact(ov, topTxt, W * 0.56, 86, 88, '#4ade80', '#1a0e38', 22);
-    drawImpact(ov, botTxt, W * 0.52, 642, 80, '#ffffff', '#1a0e38', 18);
-  }
+  renderToiThumbnail(ov, glCanvas, variant, TIMELINE);
 };
 
 window.__ENGINE_READY = true;

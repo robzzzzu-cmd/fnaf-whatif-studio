@@ -1,13 +1,17 @@
 /**
- * FNAF What If Studio — Full 2.5D Illustrated TOI-Histoire Character Library
- * All 10 iconic FNAF characters + multi-pose Night Guard ("You") rendered at 512x768
- * with ONE clean continuous deep-indigo (#22144a) ink contour, 5-finger cartoon hands,
- * clothing creases, laced sneakers, and customDepthMaterial silhouette shadows in 3D space!
+ * FNAF What If Studio — V4 Smooth Animated 2.5D Illustrated TOI-Histoire Character Library
+ * Upgrades over V3:
+ *   - Smooth squash-and-stretch cartoon breathing, bounce, head tilts, and eye blinks.
+ *   - Audio-driven mouth talking animation + gesturing arms when `speaking: true`.
+ *   - 10 expressive Night Guard poses (never forces Freddy mask unless explicitly requested!).
+ *   - 7 moods (cool, smug, nervous, panic, determined, shocked, happy) + 7 props (incl. glowing watch & battery).
+ *   - All 9 FNAF animatronics support `action`: lurk | stalk | lunge | frozen | slumped | peek_vent | friendly.
+ *   - Frozen animatronics lock mid-motion with crisp icy-cyan frost rim & crystal sparkles!
  */
 
 import * as THREE from '/three/three.module.js';
 
-const INK = '#22144a';
+export const INK = '#201246';
 
 function sf(c, fill, lw = 9) {
   if (fill) { c.fillStyle = fill; c.fill(); }
@@ -61,6 +65,22 @@ function drawToiSneaker(c, x, y, dir = 1, rot = 0) {
   c.restore();
 }
 
+function drawIceOverlay(c, w = 512, h = 768) {
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  const g = c.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+  g.addColorStop(0.5, 'rgba(186, 230, 253, 0.22)');
+  g.addColorStop(1, 'rgba(14, 165, 233, 0.42)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  // Crisp diagonal ice sheen bands
+  c.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  c.beginPath(); c.moveTo(110, 0); c.lineTo(175, 0); c.lineTo(35, h); c.lineTo(-30, h); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(310, 0); c.lineTo(345, 0); c.lineTo(205, h); c.lineTo(170, h); c.closePath(); c.fill();
+  c.restore();
+}
+
 export function createCharacterCard(widthWorld, heightWorld, drawFn) {
   const cv = document.createElement('canvas');
   cv.width = 512;
@@ -73,9 +93,9 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
-    alphaTest: 0.42,
+    alphaTest: 0.45,
     transparent: false,
-    roughness: 0.65,
+    roughness: 0.62,
     metalness: 0.02,
     side: THREE.DoubleSide,
   });
@@ -88,12 +108,16 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
     map: tex,
-    alphaTest: 0.42,
+    alphaTest: 0.45,
   });
 
   mesh.userData.update = function (state, t) {
     ctx.clearRect(0, 0, 512, 768);
-    drawFn(ctx, state || {}, t || 0);
+    const st = state || {};
+    const frozen = st.action === 'frozen' || !!st.frozen;
+    const effT = frozen ? (st.frozenT ?? 0.85) : (t || 0);
+    drawFn(ctx, st, effT);
+    if (frozen) drawIceOverlay(ctx, 512, 768);
     tex.needsUpdate = true;
   };
   mesh.userData.update({}, 0);
@@ -101,57 +125,99 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
 }
 
 // ============================================================================
-// 1. NIGHT GUARD HERO ("YOU") — 6 Expressive Illustrated TOI Poses!
+// 1. NIGHT GUARD HERO ("YOU") — 10 Smooth Animated Poses + 7 Moods + 7 Props
 // ============================================================================
-function drawGuardHeadFront(c, mood, t) {
+function drawGuardHeadFront(c, mood, t, speaking = false, lookX = 0) {
+  const talkOpen = speaking ? (0.35 + 0.65 * Math.abs(Math.sin(t * 15.5))) : 0;
+  // Crisp white TOI cartoon head with cel-shading crescent
   c.beginPath(); c.arc(0, 0, 78, 0, Math.PI * 2); sf(c, '#ffffff', 10);
-  c.fillStyle = 'rgba(165, 160, 225, 0.26)';
-  c.beginPath(); c.arc(28, 14, 54, 0, Math.PI * 2); c.fill();
-  const blink = Math.sin(t * 1.4) > 0.965 && mood !== 'panic';
+  c.save();
+  c.beginPath(); c.arc(0, 0, 73, 0, Math.PI * 2); c.clip();
+  c.fillStyle = 'rgba(155, 152, 224, 0.28)';
+  c.beginPath(); c.arc(34, 16, 62, 0, Math.PI * 2); c.fill();
+  c.restore();
 
-  if (mood === 'panic') {
+  const blink = (Math.sin(t * 1.55) > 0.968) && mood !== 'panic' && mood !== 'shocked';
+  const gx = Math.max(-7, Math.min(7, lookX * 7));
+
+  if (mood === 'panic' || mood === 'shocked') {
     for (const ex of [-26, 28]) {
-      c.beginPath(); c.ellipse(ex, -6, 20, 24, 0, 0, Math.PI * 2); sf(c, '#ffffff', 7);
-      c.fillStyle = INK; c.beginPath(); c.arc(ex + 4, -6, 6.5, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(ex, -6, 21, 25, 0, 0, Math.PI * 2); sf(c, '#ffffff', 7);
+      const jit = mood === 'panic' ? Math.sin(t * 36) * 2.2 : 0;
+      c.fillStyle = INK; c.beginPath(); c.arc(ex + gx * 0.6 + jit, -6, 6.2, 0, Math.PI * 2); c.fill();
     }
     c.strokeStyle = INK; c.lineWidth = 8.5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-48, -38); c.lineTo(-10, -28); c.stroke();
-    c.beginPath(); c.moveTo(12, -28); c.lineTo(50, -38); c.stroke();
-    c.beginPath(); c.ellipse(2, 34, 18, 22, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 7);
-    c.beginPath(); c.moveTo(-62, -24); c.quadraticCurveTo(-76, 2, -62, 12); c.quadraticCurveTo(-48, 2, -62, -24);
+    c.beginPath(); c.moveTo(-48, -40); c.lineTo(-10, -28); c.stroke();
+    c.beginPath(); c.moveTo(12, -28); c.lineTo(50, -40); c.stroke();
+    const mh = mood === 'shocked' ? 24 : (19 + talkOpen * 8);
+    c.beginPath(); c.ellipse(2, 34, 18, mh, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 7);
+    c.fillStyle = '#fb7185'; c.beginPath(); c.ellipse(2, 44, 10, 6, 0, 0, Math.PI * 2); c.fill();
+    // Animated flying sweat drop
+    const swY = ((t * 48) % 24);
+    c.beginPath(); c.moveTo(-63, -28 + swY * 0.3);
+    c.quadraticCurveTo(-78, -2 + swY * 0.3, -63, 10 + swY * 0.3);
+    c.quadraticCurveTo(-48, -2 + swY * 0.3, -63, -28 + swY * 0.3);
     sf(c, '#38bdf8', 5);
+  } else if (mood === 'nervous') {
+    for (const ex of [-26, 28]) {
+      c.beginPath(); c.ellipse(ex, -5, 16, blink ? 3 : 18, 0, 0, Math.PI * 2); sf(c, '#ffffff', 6.5);
+      if (!blink) { c.fillStyle = INK; c.beginPath(); c.arc(ex + gx, -4, 6.5, 0, Math.PI * 2); c.fill(); }
+    }
+    c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-46, -24); c.lineTo(-12, -34); c.stroke();
+    c.beginPath(); c.moveTo(14, -34); c.lineTo(48, -24); c.stroke();
+    // Wavy nervous mouth
+    c.beginPath(); c.moveTo(-22, 32); c.quadraticCurveTo(-10, 24, 0, 32); c.quadraticCurveTo(10, 40, 22, 30);
+    c.strokeStyle = INK; c.lineWidth = 7; c.stroke();
+    c.beginPath(); c.moveTo(64, -22); c.quadraticCurveTo(76, 0, 64, 10); c.quadraticCurveTo(52, 0, 64, -22); sf(c, '#38bdf8', 4.5);
   } else if (mood === 'determined') {
     for (const ex of [-26, 28]) {
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ex, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
-      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + 4, -8, 4, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = INK; c.beginPath(); c.ellipse(ex + gx * 0.5, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
+      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + gx * 0.5 + 4, -8, 4.2, 0, Math.PI * 2); c.fill(); }
     }
     c.strokeStyle = INK; c.lineWidth = 8.5; c.lineCap = 'round';
     c.beginPath(); c.moveTo(-48, -34); c.lineTo(-10, -20); c.stroke();
     c.beginPath(); c.moveTo(12, -20); c.lineTo(50, -34); c.stroke();
-    c.lineWidth = 7; c.beginPath(); c.moveTo(-18, 30); c.lineTo(20, 28); c.stroke();
+    if (talkOpen > 0.2) {
+      c.beginPath(); c.ellipse(2, 32, 16, 6 + talkOpen * 8, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
+    } else {
+      c.lineWidth = 7.5; c.beginPath(); c.moveTo(-18, 30); c.lineTo(22, 27); c.stroke();
+    }
   } else if (mood === 'happy') {
     for (const ex of [-26, 28]) {
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ex, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
-      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + 4, -8, 4, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = INK; c.beginPath(); c.ellipse(ex + gx * 0.4, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
+      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + gx * 0.4 + 4, -8, 4.2, 0, Math.PI * 2); c.fill(); }
     }
     c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-44, -28); c.lineTo(-12, -30); c.stroke();
-    c.beginPath(); c.moveTo(14, -30); c.lineTo(46, -28); c.stroke();
-    c.beginPath(); c.arc(2, 18, 24, 0.12, Math.PI - 0.12); sf(c, '#ffffff', 6.5);
+    c.beginPath(); c.moveTo(-44, -28); c.lineTo(-12, -31); c.stroke();
+    c.beginPath(); c.moveTo(14, -31); c.lineTo(46, -28); c.stroke();
+    c.beginPath(); c.arc(2, 18, 25, 0.10, Math.PI - 0.10); c.closePath(); sf(c, '#ffffff', 6.5);
   } else {
+    // 'cool' or 'smug' (signature TOI Histoire half-lidded eyes!)
     for (const ex of [-26, 28]) {
       c.fillStyle = INK;
       if (blink) { c.fillRect(ex - 14, -5, 28, 5); }
       else {
-        c.beginPath(); c.arc(ex, -4, 14, 0, Math.PI); c.closePath(); c.fill();
-        c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(ex - 16, -4); c.lineTo(ex + 16, -4); c.stroke();
+        c.beginPath(); c.arc(ex + gx * 0.4, -4, 14, 0, Math.PI); c.closePath(); c.fill();
+        c.strokeStyle = INK; c.lineWidth = 6.5; c.beginPath(); c.moveTo(ex - 17, -4); c.lineTo(ex + 17, -4); c.stroke();
       }
     }
     c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-44, -26); c.lineTo(-12, -24); c.stroke();
-    c.beginPath(); c.moveTo(14, -28); c.quadraticCurveTo(30, -34, 48, -24); c.stroke();
-    c.beginPath(); c.moveTo(-14, 30); c.quadraticCurveTo(8, 36, 26, 22); c.stroke();
+    if (mood === 'smug') {
+      c.beginPath(); c.moveTo(-46, -24); c.lineTo(-12, -20); c.stroke();
+      c.beginPath(); c.moveTo(12, -28); c.quadraticCurveTo(32, -40, 50, -26); c.stroke();
+    } else {
+      c.beginPath(); c.moveTo(-44, -26); c.lineTo(-12, -24); c.stroke();
+      c.beginPath(); c.moveTo(14, -28); c.quadraticCurveTo(30, -34, 48, -24); c.stroke();
+    }
+    if (talkOpen > 0.25) {
+      c.beginPath(); c.ellipse(4, 30, 15, 5 + talkOpen * 8, -0.08, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
+    } else {
+      c.beginPath(); c.moveTo(-14, 30); c.quadraticCurveTo(10, 38, 28, 21); c.stroke();
+    }
   }
+
+  // Iconic Security Guard Cap (slightly tilted for charm)
   c.beginPath(); c.arc(0, -18, 79, Math.PI * 1.04, Math.PI * 1.96); c.closePath(); sf(c, '#1e3a8a', 10);
   c.beginPath(); c.ellipse(18, -30, 68, 15, 0.05, 0, Math.PI * 2); sf(c, '#142459', 8);
   c.beginPath(); c.arc(0, -56, 11, 0, Math.PI * 2); sf(c, '#facc15', 5);
@@ -179,21 +245,74 @@ function drawFreddyMaskIllustration(c) {
   c.beginPath(); c.roundRect(-52, -84, 104, 14, 6); sf(c, '#19142b', 8);
 }
 
+function drawGuardProp(c, holding, x, y, t) {
+  c.save(); c.translate(x, y);
+  if (holding === 'coffee') {
+    c.beginPath(); c.roundRect(-22, -26, 44, 52, 9); sf(c, '#f8fafc', 7.5);
+    c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.arc(22, 0, 13, -Math.PI * 0.45, Math.PI * 0.45); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.78)'; c.lineWidth = 4.5;
+    for (const sx of [-9, 6]) { c.beginPath(); c.moveTo(sx, -32); c.quadraticCurveTo(sx + Math.sin(t * 4.5 + sx) * 8, -50, sx - 3, -68); c.stroke(); }
+  } else if (holding === 'tablet') {
+    c.beginPath(); c.roundRect(-42, -32, 84, 64, 10); sf(c, '#1e293b', 7.5);
+    c.fillStyle = '#0ea5e9'; c.fillRect(-34, -24, 68, 46);
+    c.fillStyle = '#e0f2fe'; c.fillRect(-28, -18, 22, 8);
+    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(22, -14, 5, 0, Math.PI * 2); c.fill();
+  } else if (holding === 'flashlight') {
+    c.beginPath(); c.roundRect(-14, -15, 58, 30, 8); sf(c, '#334155', 7);
+    c.beginPath(); c.roundRect(40, -21, 18, 42, 6); sf(c, '#facc15', 6.5);
+  } else if (holding === 'screwdriver') {
+    c.beginPath(); c.roundRect(-8, -11, 40, 22, 8); sf(c, '#ef4444', 6.5);
+    c.beginPath(); c.rect(32, -4, 56, 8); sf(c, '#cbd5e1', 5);
+  } else if (holding === 'watch') {
+    const glow = 0.65 + 0.35 * Math.sin(t * 10);
+    c.fillStyle = `rgba(56, 189, 248, ${0.42 * glow})`; c.beginPath(); c.arc(0, 0, 44, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.roundRect(-16, -34, 32, 68, 8); sf(c, '#1e293b', 6);
+    c.beginPath(); c.arc(0, 0, 26, 0, Math.PI * 2); sf(c, '#0ea5e9', 7);
+    c.fillStyle = '#e0f2fe'; c.beginPath(); c.arc(0, 0, 18, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 4.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -12); c.moveTo(0, 0); c.lineTo(9, 4); c.stroke();
+  } else if (holding === 'battery') {
+    c.beginPath(); c.roundRect(-18, -28, 36, 56, 7); sf(c, '#facc15', 6.5);
+    c.fillStyle = '#141224'; c.fillRect(-14, 0, 28, 24);
+    c.beginPath(); c.roundRect(-8, -36, 16, 8, 3); sf(c, '#cbd5e1', 4.5);
+  }
+  c.restore();
+}
+
+function drawGuardTorso(c, w = 132, h = 168) {
+  c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, [44, 44, 24, 24]); sf(c, '#1d6ff2', 10);
+  c.fillStyle = 'rgba(18, 36, 110, 0.25)'; c.beginPath(); c.roundRect(w * 0.12, -h / 2 + 10, w * 0.34, h - 20, 18); c.fill();
+  c.beginPath(); c.moveTo(-28, -h / 2 + 2); c.lineTo(0, -h / 2 + 40); c.lineTo(28, -h / 2 + 2); c.closePath(); sf(c, '#f8fafc', 7);
+  c.beginPath(); c.moveTo(-9, -h / 2 + 28); c.lineTo(9, -h / 2 + 28); c.lineTo(13, 18); c.lineTo(0, 36); c.lineTo(-13, 18); c.closePath(); sf(c, '#18142e', 6.5);
+  c.beginPath(); c.arc(36, -24, 14, 0, Math.PI * 2); sf(c, '#facc15', 5.5);
+  c.beginPath(); c.roundRect(-50, -6, 30, 24, 6); sf(c, '#185cd6', 5.5);
+  c.beginPath(); c.roundRect(-w / 2, h / 2 - 30, w, 24, 6); sf(c, '#18142e', 7.5);
+  c.beginPath(); c.roundRect(-16, h / 2 - 34, 32, 30, 6); sf(c, '#facc15', 6);
+}
+
 export function createGuardCard() {
   return createCharacterCard(1.75, 2.62, (c, state, t) => {
-    const pose = state.pose || 'stand';
+    const pose = state.pose || 'stand_idle';
     const mood = state.mood || 'cool';
-    const maskOn = !!state.maskOn || pose === 'sit_mask_coffee';
-    const holding = state.holding || (pose === 'sit_mask_coffee' ? 'coffee' : 'flashlight');
-    const breathe = Math.sin(t * 3.0) * 4;
+    const maskOn = !!state.maskOn || pose === 'sit_mask';
+    const holding = state.holding || 'none';
+    const speaking = !!state.speaking;
+    const lookX = state.lookX ?? 0;
+
+    // Smooth volume-preserving cartoon squash & stretch
+    const breatheSin = Math.sin(t * 3.4);
+    const sqY = 1 + breatheSin * 0.018;
+    const sqX = 1 - breatheSin * 0.014;
+    const breathe = breatheSin * 4.5;
+    const headBob = Math.sin(t * (speaking ? 8.5 : 2.6)) * (speaking ? 0.045 : 0.025);
 
     c.save();
     if (pose === 'sprint_profile' || pose === 'walk_profile') {
-      const spd = pose === 'sprint_profile' ? 13 : 6.5;
-      const amp = pose === 'sprint_profile' ? 0.78 : 0.42;
+      const sprint = pose === 'sprint_profile';
+      const spd = sprint ? 14 : 7.2;
+      const amp = sprint ? 0.82 : 0.44;
       const stride = Math.sin(t * spd);
-      const bob = Math.abs(Math.cos(t * spd)) * (pose === 'sprint_profile' ? 18 : 8);
-      c.translate(256, 465 - bob);
+      const bob = Math.abs(Math.cos(t * spd)) * (sprint ? 20 : 9);
+      c.translate(256, 468 - bob);
 
       // Back arm
       c.save(); c.translate(-12, -55); c.rotate(0.45 - stride * amp);
@@ -207,21 +326,26 @@ export function createGuardCard() {
       drawToiSneaker(c, 6, 104, 1, 0.10); c.restore();
 
       // Torso + Side-Profile Head
-      c.save(); c.rotate(pose === 'sprint_profile' ? 0.24 : 0.08);
+      c.save(); c.rotate(sprint ? 0.26 : 0.08);
       c.beginPath(); c.roundRect(-56, -86, 112, 152, [44, 44, 24, 24]); sf(c, '#1d6ff2', 10);
       c.fillStyle = 'rgba(18, 36, 110, 0.28)'; c.beginPath(); c.roundRect(-50, -76, 36, 134, 18); c.fill();
       c.beginPath(); c.roundRect(-56, 36, 112, 22, 6); sf(c, '#18142e', 7);
       c.beginPath(); c.roundRect(14, 34, 28, 26, 5); sf(c, '#facc15', 6);
       c.beginPath(); c.arc(28, -26, 13, 0, Math.PI * 2); sf(c, '#facc15', 5.5);
 
-      c.save(); c.translate(16, -152); c.rotate(-0.12);
+      c.save(); c.translate(16, -152); c.rotate(-0.12 + headBob * 0.6);
       c.beginPath(); c.arc(0, 0, 74, 0, Math.PI * 2); sf(c, '#ffffff', 10);
       c.fillStyle = 'rgba(165, 160, 225, 0.26)'; c.beginPath(); c.arc(-26, 14, 52, 0, Math.PI * 2); c.fill();
-      c.fillStyle = INK; c.beginPath(); c.ellipse(46, -4, 11, 13, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(49, -8, 3.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = INK; c.beginPath(); c.ellipse(46, -4, 11, mood === 'panic' ? 16 : 13, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(49, -8, 3.8, 0, Math.PI * 2); c.fill();
       c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(26, -28); c.lineTo(60, -18); c.stroke();
-      c.lineWidth = 6.5; c.beginPath(); c.moveTo(36, 28); c.quadraticCurveTo(54, 32, 64, 22); c.stroke();
+      c.beginPath(); c.moveTo(26, -28); c.lineTo(60, mood === 'panic' ? -34 : -18); c.stroke();
+      c.lineWidth = 6.5;
+      if (mood === 'panic') {
+        c.beginPath(); c.ellipse(52, 28, 12, 16, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 6);
+      } else {
+        c.beginPath(); c.moveTo(36, 28); c.quadraticCurveTo(54, 32, 64, 22); c.stroke();
+      }
       c.beginPath(); c.arc(0, -14, 75, Math.PI * 1.04, Math.PI * 1.94); c.closePath(); sf(c, '#1e3a8a', 10);
       c.beginPath(); c.ellipse(44, -26, 56, 14, 0.08, 0, Math.PI * 2); sf(c, '#142459', 8);
       c.beginPath(); c.arc(28, -50, 10, 0, Math.PI * 2); sf(c, '#facc15', 5);
@@ -234,62 +358,44 @@ export function createGuardCard() {
       c.beginPath(); c.roundRect(-19, 0, 38, 102, 16); sf(c, '#1e2d5c', 9);
       drawToiSneaker(c, 6, 104, 1, 0.06); c.restore();
 
-      // Front arm holding flashlight forward!
-      c.save(); c.translate(16, -42); c.rotate(-1.25 + Math.sin(t * spd) * 0.07);
+      // Front arm holding flashlight/prop forward!
+      c.save(); c.translate(16, -42); c.rotate((sprint ? -1.25 : -0.55) + stride * (sprint ? 0.12 : 0.35));
       c.beginPath(); c.roundRect(-18, 0, 36, 106, 18); sf(c, '#1d6ff2', 9);
-      c.save(); c.translate(0, 112); c.rotate(1.25);
-      c.beginPath(); c.roundRect(-12, -16, 62, 32, 8); sf(c, '#334155', 7);
-      c.beginPath(); c.roundRect(44, -22, 18, 44, 6); sf(c, '#facc15', 6.5);
-      c.restore();
-      drawToiHand(c, 0, 108, 0.95, 0, true); c.restore();
+      if (holding !== 'none') {
+        c.save(); c.translate(0, 112); c.rotate(sprint ? 1.25 : 0.55);
+        drawGuardProp(c, holding, 0, 0, t); c.restore();
+      }
+      drawToiHand(c, 0, 108, 0.95, 0, holding !== 'none'); c.restore();
 
-    } else if (pose === 'sit_mask_coffee' || pose === 'sit_chair') {
-      c.translate(256, 470 + breathe);
+    } else if (pose === 'sit_chair' || pose === 'sit_mask' || pose === 'sit_mask_coffee') {
+      c.translate(256, 474 + breathe);
+      c.scale(sqX, sqY);
       for (const side of [-1, 1]) {
         c.save(); c.translate(side * 28, 72);
         c.beginPath(); c.roundRect(-22, -16, 102, 46, 20); sf(c, side < 0 ? '#16224a' : '#1e2d5c', 9);
         c.beginPath(); c.roundRect(52, 8, 42, 148, 18); sf(c, side < 0 ? '#16224a' : '#1e2d5c', 9);
         drawToiSneaker(c, 80, 158, 1, 0); c.restore();
       }
-      c.beginPath(); c.roundRect(-64, -84, 128, 168, [44, 44, 24, 24]); sf(c, '#1d6ff2', 10);
-      c.fillStyle = 'rgba(18, 36, 110, 0.25)'; c.beginPath(); c.roundRect(-58, -74, 42, 148, 18); c.fill();
-      c.beginPath(); c.moveTo(-26, -82); c.lineTo(8, -46); c.lineTo(38, -82); c.closePath(); sf(c, '#f8fafc', 7);
-      c.beginPath(); c.moveTo(-4, -56); c.lineTo(16, -56); c.lineTo(20, 18); c.lineTo(6, 36); c.lineTo(-8, 18); c.closePath(); sf(c, '#18142e', 6.5);
-      c.beginPath(); c.arc(38, -22, 14, 0, Math.PI * 2); sf(c, '#facc15', 5.5);
-      c.beginPath(); c.roundRect(-64, 52, 128, 24, 6); sf(c, '#18142e', 7.5);
-      c.beginPath(); c.roundRect(-6, 48, 30, 30, 6); sf(c, '#facc15', 6);
-      c.beginPath(); c.moveTo(-54, -46); c.quadraticCurveTo(-86, 18, -42, 56);
+      drawGuardTorso(c, 128, 168);
+      // Left resting/gesturing arm
+      const lGest = speaking ? Math.sin(t * 7.5) * 14 : 0;
+      c.beginPath(); c.moveTo(-54, -46); c.quadraticCurveTo(-86, 18, -42, 56 - lGest);
       c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
       c.strokeStyle = '#1652c0'; c.lineWidth = 24; c.stroke();
-      drawToiHand(c, -36, 58, 0.95, 0.3, false);
+      drawToiHand(c, -36, 58 - lGest, 0.95, 0.3, false);
 
-      c.save(); c.translate(4, -158);
+      c.save(); c.translate(4, -158); c.rotate(headBob);
       if (maskOn) drawFreddyMaskIllustration(c);
-      else drawGuardHeadFront(c, mood, t);
+      else drawGuardHeadFront(c, mood, t, speaking, lookX);
       c.restore();
 
-      c.beginPath(); c.moveTo(56, -42); c.quadraticCurveTo(106, 12, 82, -52);
+      // Right arm holding coffee/tablet/watch/flashlight
+      const rLift = Math.sin(t * 3.8) * 6;
+      c.beginPath(); c.moveTo(56, -42); c.quadraticCurveTo(108, 12, 84, -48 + rLift);
       c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
       c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      if (holding === 'coffee') {
-        c.save(); c.translate(92, -74);
-        c.beginPath(); c.roundRect(-24, -26, 48, 52, 9); sf(c, '#f8fafc', 7.5);
-        c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.arc(24, 0, 14, -Math.PI * 0.45, Math.PI * 0.45); c.stroke();
-        c.strokeStyle = 'rgba(255,255,255,0.72)'; c.lineWidth = 5;
-        for (const sx of [-10, 6]) { c.beginPath(); c.moveTo(sx, -34); c.quadraticCurveTo(sx + Math.sin(t * 4 + sx) * 8, -54, sx - 4, -74); c.stroke(); }
-        c.restore();
-      } else if (holding === 'tablet') {
-        c.save(); c.translate(98, -42);
-        c.beginPath(); c.roundRect(-42, -32, 84, 64, 10); sf(c, '#1e293b', 7);
-        c.fillStyle = '#38bdf8'; c.fillRect(-34, -24, 68, 46);
-        c.restore();
-      } else {
-        c.save(); c.translate(94, -56);
-        c.beginPath(); c.roundRect(-12, -16, 62, 32, 8); sf(c, '#334155', 7);
-        c.beginPath(); c.roundRect(44, -22, 18, 44, 6); sf(c, '#facc15', 6.5);
-        c.restore();
-      }
-      drawToiHand(c, 74, -64, 0.95, -0.3, true);
+      if (holding !== 'none') drawGuardProp(c, holding, 94, -64 + rLift, t);
+      drawToiHand(c, 78, -56 + rLift, 0.95, -0.3, holding !== 'none');
 
     } else if (pose === 'kneel_repair') {
       c.translate(245, 515 + breathe * 0.6);
@@ -303,70 +409,150 @@ export function createGuardCard() {
       c.beginPath(); c.roundRect(-58, -82, 116, 158, [44, 44, 24, 24]); sf(c, '#1d6ff2', 10);
       c.beginPath(); c.roundRect(-58, 44, 116, 22, 6); sf(c, '#18142e', 7);
       c.beginPath(); c.arc(28, -22, 13, 0, Math.PI * 2); sf(c, '#facc15', 5.5);
-      c.save(); c.translate(14, -148); c.rotate(-0.10);
-      c.beginPath(); c.arc(0, 0, 74, 0, Math.PI * 2); sf(c, '#ffffff', 10);
-      for (const ex of [20, 52]) {
-        c.fillStyle = INK; c.beginPath(); c.ellipse(ex, -4, 10, 12, 0, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + 3, -8, 3.5, 0, Math.PI * 2); c.fill();
-      }
-      c.strokeStyle = INK; c.lineWidth = 7; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(8, -24); c.lineTo(32, -22); c.stroke();
-      c.beginPath(); c.moveTo(42, -22); c.lineTo(64, -24); c.stroke();
-      c.beginPath(); c.arc(36, 22, 16, 0.15, Math.PI * 0.82); c.stroke();
-      c.beginPath(); c.arc(0, -14, 75, Math.PI * 1.04, Math.PI * 1.94); c.closePath(); sf(c, '#1e3a8a', 10);
-      c.beginPath(); c.ellipse(42, -26, 56, 14, 0.08, 0, Math.PI * 2); sf(c, '#142459', 8);
-      c.beginPath(); c.arc(26, -50, 10, 0, Math.PI * 2); sf(c, '#facc15', 5);
+      c.save(); c.translate(14, -148); c.rotate(-0.10 + headBob * 0.5);
+      drawGuardHeadFront(c, mood, t, speaking, 0.6);
       c.restore(); c.restore();
-      c.save(); c.translate(22, -32); c.rotate(Math.sin(t * 10) * 0.12);
+      c.save(); c.translate(22, -32); c.rotate(Math.sin(t * 11) * 0.16);
       c.beginPath(); c.moveTo(0, 0); c.lineTo(96, 12);
       c.strokeStyle = INK; c.lineWidth = 40; c.lineCap = 'round'; c.stroke();
       c.strokeStyle = '#1d6ff2'; c.lineWidth = 22; c.stroke();
-      c.save(); c.translate(106, 14); c.rotate(0.15);
-      c.beginPath(); c.roundRect(-8, -11, 40, 22, 8); sf(c, '#ef4444', 6.5);
-      c.beginPath(); c.rect(32, -4, 58, 8); sf(c, '#cbd5e1', 5); c.restore();
-      drawToiHand(c, 98, 12, 0.95, 0.1, true); c.restore();
+      drawGuardProp(c, holding === 'none' ? 'screwdriver' : holding, 108, 14, t);
+      drawToiHand(c, 98, 12, 0.95, 0.1, true);
+      // Tiny golden repair sparks!
+      if (Math.sin(t * 18) > 0.2) {
+        c.fillStyle = '#fde047';
+        for (const [sx, sy] of [[168, 4], [180, 22], [174, -8]]) {
+          c.beginPath(); c.arc(sx + Math.sin(t * 25 + sx) * 6, sy + Math.cos(t * 25) * 6, 5, 0, Math.PI * 2); c.fill();
+        }
+      }
+      c.restore();
+
+    } else if (pose === 'panic_dodge') {
+      // Dynamic leaning-back terrified dodge with outstretched hands!
+      const shake = Math.sin(t * 28) * 5;
+      c.translate(256 + shake, 452 - Math.abs(Math.sin(t * 10)) * 12);
+      c.rotate(-0.18 + Math.sin(t * 12) * 0.04);
+      for (const side of [-1, 1]) {
+        c.save(); c.translate(side * 36, 72); c.rotate(side * 0.26);
+        c.beginPath(); c.roundRect(-24, 0, 48, 196, 18); sf(c, '#1e2d5c', 9.5);
+        drawToiSneaker(c, side * 6, 198, side > 0 ? 1 : -1, side * 0.15); c.restore();
+      }
+      drawGuardTorso(c, 134, 170);
+      for (const s of [-1, 1]) {
+        c.beginPath(); c.moveTo(s * 62, -46); c.quadraticCurveTo(s * 112, -76, s * 100, -120 + Math.sin(t * 20 + s) * 10);
+        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+        drawToiHand(c, s * 100, -128 + Math.sin(t * 20 + s) * 10, 0.98, s * 0.28, false);
+      }
+      c.save(); c.translate(0, -162); c.rotate(0.08);
+      if (maskOn) drawFreddyMaskIllustration(c);
+      else drawGuardHeadFront(c, 'panic', t, speaking, lookX);
+      c.restore();
+
+    } else if (pose === 'point_smug') {
+      // Confident TOI pose pointing / tapping glowing watch / showing off!
+      c.translate(256, 448 + breathe);
+      c.scale(sqX, sqY);
+      for (const side of [-1, 1]) {
+        c.save(); c.translate(side * 34, 72);
+        c.beginPath(); c.roundRect(-24, 0, 48, 198, 18); sf(c, '#1e2d5c', 9.5);
+        drawToiSneaker(c, side * 6, 200, side > 0 ? 1 : -1, 0); c.restore();
+      }
+      drawGuardTorso(c, 134, 170);
+      // Left hand on hip
+      c.beginPath(); c.moveTo(-64, -48); c.quadraticCurveTo(-124, 4, -74, 48);
+      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+      drawToiHand(c, -70, 50, 0.92, 0.3, true);
+      // Right arm extended holding watch/prop or pointing dramatically!
+      const ptY = -58 + Math.sin(t * 6) * 8;
+      c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(120, -40, 138, ptY);
+      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+      if (holding !== 'none') drawGuardProp(c, holding, 146, ptY - 6, t);
+      drawToiHand(c, 138, ptY, 1.0, 0.1, holding !== 'none');
+      c.save(); c.translate(0, -162); c.rotate(headBob);
+      if (maskOn) drawFreddyMaskIllustration(c);
+      else drawGuardHeadFront(c, mood === 'cool' ? 'smug' : mood, t, speaking, lookX);
+      c.restore();
+
+    } else if (pose === 'peek_corner') {
+      // Crouched stealthy peek pose
+      c.translate(256, 488 + breathe);
+      c.rotate(0.14);
+      for (const side of [-1, 1]) {
+        c.save(); c.translate(side * 34, 58); c.rotate(-0.22);
+        c.beginPath(); c.roundRect(-24, 0, 48, 168, 18); sf(c, '#1e2d5c', 9.5);
+        drawToiSneaker(c, side * 6, 170, 1, 0.18); c.restore();
+      }
+      drawGuardTorso(c, 128, 154);
+      c.beginPath(); c.moveTo(58, -32); c.lineTo(128, -22);
+      c.strokeStyle = INK; c.lineWidth = 40; c.lineCap = 'round'; c.stroke();
+      c.strokeStyle = '#1d6ff2'; c.lineWidth = 22; c.stroke();
+      drawGuardProp(c, holding === 'none' ? 'flashlight' : holding, 136, -24, t);
+      drawToiHand(c, 124, -22, 0.95, 0, true);
+      c.save(); c.translate(10, -150); c.rotate(-0.12 + headBob);
+      drawGuardHeadFront(c, mood === 'cool' ? 'nervous' : mood, t, speaking, 0.8);
+      c.restore();
+
+    } else if (pose === 'celebrate_arms_up') {
+      const jump = Math.abs(Math.sin(t * 7.5)) * 28;
+      c.translate(256, 444 - jump);
+      for (const side of [-1, 1]) {
+        c.save(); c.translate(side * 34, 72); c.rotate(side * Math.sin(t * 7.5) * 0.15);
+        c.beginPath(); c.roundRect(-24, 0, 48, 198, 18); sf(c, '#1e2d5c', 9.5);
+        drawToiSneaker(c, side * 6, 200, side > 0 ? 1 : -1, 0); c.restore();
+      }
+      drawGuardTorso(c, 134, 170);
+      for (const s of [-1, 1]) {
+        const wave = Math.sin(t * 10 + s) * 14;
+        c.beginPath(); c.moveTo(s * 62, -48); c.quadraticCurveTo(s * 116, -98, s * 104 + wave, -156);
+        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+        drawToiHand(c, s * 104 + wave, -162, 1.0, s * 0.2, false);
+      }
+      c.save(); c.translate(0, -162); c.rotate(headBob);
+      drawGuardHeadFront(c, 'happy', t, speaking, 0);
+      c.restore();
 
     } else {
-      // FULL-BODY STANDING FRONT-3/4 (with optional Freddy mask, coffee, flashlight, or shock gesture!)
-      c.translate(256, 445 + breathe);
+      // STAND_IDLE (Full-body expressive talking 3/4 stance with subtle animated arm gestures!)
+      c.translate(256, 446 + breathe);
+      c.scale(sqX, sqY);
       for (const side of [-1, 1]) {
         c.save(); c.translate(side * 34, 72);
         c.beginPath(); c.roundRect(-24, 0, 48, 200, 18); sf(c, '#1e2d5c', 9.5);
         c.strokeStyle = INK; c.lineWidth = 5; c.beginPath(); c.moveTo(-14, 102); c.lineTo(14, 102); c.stroke();
         drawToiSneaker(c, side * 6, 202, side > 0 ? 1 : -1, 0); c.restore();
       }
-      c.beginPath(); c.roundRect(-68, -86, 136, 172, [46, 46, 24, 24]); sf(c, '#1d6ff2', 10);
-      c.fillStyle = 'rgba(18, 36, 110, 0.24)'; c.beginPath(); c.roundRect(14, -76, 48, 152, 18); c.fill();
-      c.beginPath(); c.moveTo(-30, -84); c.lineTo(0, -44); c.lineTo(30, -84); c.closePath(); sf(c, '#f8fafc', 7);
-      c.beginPath(); c.moveTo(-10, -58); c.lineTo(10, -58); c.lineTo(14, 18); c.lineTo(0, 36); c.lineTo(-14, 18); c.closePath(); sf(c, '#18142e', 6.5);
-      c.beginPath(); c.arc(36, -24, 14, 0, Math.PI * 2); sf(c, '#facc15', 5.5);
-      c.beginPath(); c.roundRect(-50, -6, 30, 26, 6); sf(c, '#185cd6', 5.5);
-      c.beginPath(); c.roundRect(-68, 56, 136, 24, 6); sf(c, '#18142e', 7.5);
-      c.beginPath(); c.roundRect(-16, 52, 32, 30, 6); sf(c, '#facc15', 6);
+      drawGuardTorso(c, 136, 172);
 
-      c.beginPath(); c.moveTo(-64, -48); c.quadraticCurveTo(-114, 2, -88, 58);
+      // Left arm (gestures dynamically while talking!)
+      const gestL = speaking ? Math.sin(t * 6.8) * 18 : Math.sin(t * 2.2) * 5;
+      c.beginPath(); c.moveTo(-64, -48); c.quadraticCurveTo(-114, 2, -88, 56 - gestL);
       c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
       c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      if (holding === 'coffee') {
-        c.save(); c.translate(-86, 54);
-        c.beginPath(); c.roundRect(-22, -26, 44, 52, 8); sf(c, '#f8fafc', 7);
-        c.fillStyle = '#d97706'; c.fillRect(-19, -4, 38, 18); c.restore();
-      }
-      drawToiHand(c, -82, 58, 0.95, 0.2, holding === 'coffee');
+      if (holding === 'coffee') drawGuardProp(c, 'coffee', -88, 44 - gestL, t);
+      drawToiHand(c, -84, 56 - gestL, 0.95, 0.2, holding === 'coffee');
 
-      c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(118, -14, 108, -68);
-      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      if (holding === 'flashlight') {
-        c.save(); c.translate(116, -78);
-        c.beginPath(); c.roundRect(-12, -16, 62, 32, 8); sf(c, '#334155', 7);
-        c.beginPath(); c.roundRect(44, -22, 18, 44, 6); sf(c, '#facc15', 6.5); c.restore();
+      // Right arm (cleanly extended out to the side — NEVER overlapping face/ears!)
+      const gestR = speaking ? Math.cos(t * 6.2) * 14 : Math.sin(t * 2.6) * 6;
+      if (holding !== 'none' && holding !== 'coffee') {
+        c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(118, -10, 126, -42 + gestR);
+        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+        drawGuardProp(c, holding, 138, -48 + gestR, t);
+        drawToiHand(c, 124, -42 + gestR, 0.96, 0.15, true);
+      } else {
+        c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(112, 6, 88, 54 + gestR);
+        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
+        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
+        drawToiHand(c, 84, 56 + gestR, 0.95, -0.2, false);
       }
-      drawToiHand(c, 108, -82, 1.0, 0.25, holding === 'flashlight');
 
-      c.save(); c.translate(0, -162);
+      c.save(); c.translate(0, -162); c.rotate(headBob);
       if (maskOn) drawFreddyMaskIllustration(c);
-      else drawGuardHeadFront(c, mood, t);
+      else drawGuardHeadFront(c, mood, t, speaking, lookX);
       c.restore();
     }
     c.restore();
@@ -374,33 +560,57 @@ export function createGuardCard() {
 }
 
 // ============================================================================
-// 2. WITHERED BONNIE (Faceless Indigo Rabbit + Torn Endo Leg + Glowing Red LEDs)
+// 2–9. ALL 9 FNAF ANIMATRONICS (with smooth stalk/lunge/slumped/friendly/frozen)
 // ============================================================================
+function fnafTwitch(t, active) {
+  if (!active) return Math.sin(t * 2.0) * 0.04;
+  // Classic creepy FNAF servo micro-twitch
+  const s = Math.sin(t * 17) * Math.sin(t * 5.3);
+  return (s > 0.72 ? 0.19 : (s < -0.78 ? -0.17 : Math.sin(t * 3.1) * 0.06));
+}
+
 export function createWitheredBonnieCard() {
   return createCharacterCard(2.05, 3.10, (c, state, t) => {
-    c.save(); c.translate(256, 442 + Math.sin(t * 2.2) * 5);
-    c.beginPath(); c.roundRect(-72, 86, 56, 102, 20); sf(c, '#3730a3', 9);
-    c.beginPath(); c.roundRect(-58, 182, 28, 92, 8); sf(c, '#475569', 7);
-    c.beginPath(); c.roundRect(-84, 266, 78, 34, 14); sf(c, '#475569', 8);
-    c.beginPath(); c.roundRect(16, 86, 56, 104, 20); sf(c, '#4338ca', 9);
-    c.beginPath(); c.roundRect(20, 184, 52, 88, 18); sf(c, '#4338ca', 9);
-    c.beginPath(); c.roundRect(12, 264, 82, 36, 16); sf(c, '#4338ca', 8.5);
+    const act = state.action || 'lurk';
+    const slumped = act === 'slumped';
+    const lunge = act === 'lunge' || act === 'frozen' || !!state.lunging;
+    const stalk = act === 'stalk';
+    const stomp = stalk ? Math.abs(Math.sin(t * 6.5)) * 12 : Math.sin(t * 2.4) * 5;
+    c.save();
+    c.translate(256, (slumped ? 545 : 444) - stomp);
+    if (slumped) c.rotate(-0.14);
+
+    // Legs
+    c.beginPath(); c.roundRect(-72, 86, 56, slumped ? 76 : 102, 20); sf(c, '#3730a3', 9);
+    if (!slumped) {
+      c.beginPath(); c.roundRect(-58, 182, 28, 92, 8); sf(c, '#475569', 7);
+      c.beginPath(); c.roundRect(-84, 266, 78, 34, 14); sf(c, '#475569', 8);
+    }
+    c.beginPath(); c.roundRect(16, 86, 56, slumped ? 76 : 104, 20); sf(c, '#4338ca', 9);
+    if (!slumped) {
+      c.beginPath(); c.roundRect(20, 184, 52, 88, 18); sf(c, '#4338ca', 9);
+      c.beginPath(); c.roundRect(12, 264, 82, 36, 16); sf(c, '#4338ca', 8.5);
+    }
+    // Torso
     c.beginPath(); c.roundRect(-84, -92, 168, 192, 48); sf(c, '#4338ca', 10);
     c.beginPath(); c.ellipse(0, 14, 54, 68, 0, 0, Math.PI * 2); sf(c, '#6366f1', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(-36, -84); c.lineTo(-36, -44); c.closePath(); sf(c, '#dc2626', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(36, -84); c.lineTo(36, -44); c.closePath(); sf(c, '#dc2626', 7);
     c.beginPath(); c.arc(0, -64, 11, 0, Math.PI * 2); sf(c, '#ef4444', 6);
+    // Missing left arm + sparking wires
     c.beginPath(); c.roundRect(-110, -76, 34, 46, 12); sf(c, '#334155', 7);
     c.lineWidth = 7; c.lineCap = 'round';
-    c.strokeStyle = '#ef4444'; c.beginPath(); c.moveTo(-102, -32); c.quadraticCurveTo(-136, 22, -118, 68); c.stroke();
-    c.strokeStyle = '#38bdf8'; c.beginPath(); c.moveTo(-92, -30); c.quadraticCurveTo(-124, 34, -142, 74); c.stroke();
-    c.save(); c.translate(86, -54); c.rotate(-0.28 + Math.sin(t * 2.5) * 0.08);
+    c.strokeStyle = '#ef4444'; c.beginPath(); c.moveTo(-102, -32); c.quadraticCurveTo(-136, 22, -118 + Math.sin(t * 7) * 6, 68); c.stroke();
+    c.strokeStyle = '#38bdf8'; c.beginPath(); c.moveTo(-92, -30); c.quadraticCurveTo(-124, 34, -142 - Math.sin(t * 6) * 6, 74); c.stroke();
+    // Right articulated reaching arm
+    c.save(); c.translate(86, -54); c.rotate((lunge ? -1.35 : -0.28) + Math.sin(t * 3.8) * 0.12);
     c.beginPath(); c.roundRect(-22, 0, 44, 108, 18); sf(c, '#4338ca', 9);
     c.translate(0, 102); c.rotate(-0.45);
     c.beginPath(); c.roundRect(-20, 0, 40, 96, 16); sf(c, '#3730a3', 9);
     c.beginPath(); c.arc(0, 102, 24, 0, Math.PI * 2); sf(c, '#4338ca', 8); c.restore();
+    // Neck + Faceless Head with eerie twitch & glowing LEDs
     c.beginPath(); c.roundRect(-26, -124, 52, 42, 8); sf(c, '#334155', 7);
-    c.save(); c.translate(0, -198); c.rotate(Math.sin(t * 1.8) * 0.06);
+    c.save(); c.translate(0, -198); c.rotate(slumped ? 0.28 : fnafTwitch(t, lunge || stalk));
     c.beginPath(); c.roundRect(-62, -184, 36, 118, 18); sf(c, '#4338ca', 9);
     c.save(); c.translate(42, -74); c.rotate(0.45);
     c.beginPath(); c.roundRect(-18, -110, 36, 116, 18); sf(c, '#4338ca', 9); c.restore();
@@ -408,49 +618,46 @@ export function createWitheredBonnieCard() {
     c.beginPath(); c.roundRect(-62, -62, 124, 96, 16); sf(c, '#0a0712', 8);
     c.fillStyle = '#475569'; c.fillRect(-50, -4, 100, 18);
     c.fillStyle = '#f1f5f9'; for (let tx = -38; tx <= 38; tx += 19) c.fillRect(tx - 6, 14, 12, 18);
+    const ledPulse = slumped ? 0.35 : (0.85 + 0.15 * Math.sin(t * 14));
     for (const ex of [-28, 28]) {
-      const g = c.createRadialGradient(ex, -28, 3, ex, -28, 32);
-      g.addColorStop(0, '#ff3333'); g.addColorStop(0.45, 'rgba(255,30,40,0.55)'); g.addColorStop(1, 'rgba(255,0,0,0)');
-      c.fillStyle = g; c.beginPath(); c.arc(ex, -28, 32, 0, Math.PI * 2); c.fill();
+      const g = c.createRadialGradient(ex, -28, 3, ex, -28, 34 * ledPulse);
+      g.addColorStop(0, '#ff3333'); g.addColorStop(0.45, 'rgba(255,30,40,0.58)'); g.addColorStop(1, 'rgba(255,0,0,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(ex, -28, 34, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#ffe4e6'; c.beginPath(); c.arc(ex, -28, 7.5, 0, Math.PI * 2); c.fill();
     }
     c.restore(); c.restore();
   });
 }
 
-// ============================================================================
-// 3. WITHERED FOXY (Crimson Pirate Fox + Steel Hook + Endo Legs + Razor Teeth!)
-// ============================================================================
 export function createWitheredFoxyCard() {
   return createCharacterCard(2.0, 2.95, (c, state, t) => {
-    const lunging = !!state.lunging;
-    const stride = Math.sin(t * 11);
-    c.save(); c.translate(256, 450 + Math.sin(t * 5) * 8);
-    // Endo Pirate Legs
+    const act = state.action || 'lurk';
+    const lunging = act === 'lunge' || act === 'frozen' || !!state.lunging;
+    const stalk = act === 'stalk';
+    const stride = Math.sin(t * (lunging ? 14 : (stalk ? 9 : 4)));
+    c.save(); c.translate(256, 450 - Math.abs(Math.cos(t * (lunging ? 14 : 6))) * (lunging ? 18 : 6));
+    if (lunging) c.rotate(-0.12);
     for (const side of [-1, 1]) {
-      c.save(); c.translate(side * 34, 80); c.rotate(side * stride * (lunging ? 0.5 : 0.25));
+      c.save(); c.translate(side * 34, 80); c.rotate(side * stride * (lunging ? 0.62 : 0.25));
       c.beginPath(); c.roundRect(-24, 0, 48, 86, 16); sf(c, '#5c3a21', 8.5);
       c.beginPath(); c.roundRect(-14, 82, 28, 108, 8); sf(c, '#475569', 7.5);
       c.beginPath(); c.roundRect(-28, 182, 64, 30, 12); sf(c, '#475569', 8); c.restore();
     }
-    // Tattered Crimson Torso + Endo Ribcage
     c.beginPath(); c.roundRect(-72, -88, 144, 180, 42); sf(c, '#b91c1c', 10);
     c.beginPath(); c.roundRect(-44, -44, 88, 74, 14); sf(c, '#334155', 7.5);
-    // Left arm + Right Steel Pirate Hook Arm
-    c.save(); c.translate(-74, -52); c.rotate(0.45);
+    c.save(); c.translate(-74, -52); c.rotate(lunging ? 0.95 : 0.42);
     c.beginPath(); c.roundRect(-18, 0, 36, 148, 16); sf(c, '#991b1b', 8.5); c.restore();
-    c.save(); c.translate(74, -52); c.rotate(lunging ? -1.4 : -0.55 + Math.sin(t * 4) * 0.14);
+    c.save(); c.translate(74, -52); c.rotate(lunging ? -1.55 : -0.55 + Math.sin(t * 4.5) * 0.16);
     c.beginPath(); c.roundRect(-18, 0, 36, 118, 16); sf(c, '#991b1b', 8.5);
     c.beginPath(); c.arc(0, 142, 30, -Math.PI * 0.65, Math.PI * 0.75);
     c.strokeStyle = INK; c.lineWidth = 22; c.lineCap = 'round'; c.stroke();
     c.strokeStyle = '#e2e8f0'; c.lineWidth = 11; c.stroke(); c.restore();
-    // Fox Head + Pointed Ears + Hinged Jaw + Eyepatch
-    c.save(); c.translate(0, -172);
+    c.save(); c.translate(0, -172); c.rotate(fnafTwitch(t, lunging || stalk));
     for (const s of [-1, 1]) {
       c.beginPath(); c.moveTo(s * 30, -56); c.lineTo(s * 76, -138); c.lineTo(s * 68, -42); c.closePath(); sf(c, '#b91c1c', 9);
     }
     c.beginPath(); c.ellipse(0, 0, 82, 68, 0, 0, Math.PI * 2); sf(c, '#b91c1c', 10);
-    const jaw = lunging ? 34 : 12;
+    const jaw = lunging ? (30 + Math.sin(t * 18) * 8) : (12 + Math.sin(t * 4) * 3);
     c.beginPath(); c.roundRect(-48, 22 + jaw, 96, 36, 14); sf(c, '#7f1d1d', 8);
     c.fillStyle = '#ffffff';
     for (let tx = -34; tx <= 34; tx += 17) {
@@ -470,12 +677,11 @@ export function createWitheredFoxyCard() {
   });
 }
 
-// ============================================================================
-// 4. TOY BONNIE, BALLOON BOY, TOY CHICA, PUPPET, MANGLE, WITHERED & GOLDEN FREDDY
-// ============================================================================
 export function createToyBonnieCard() {
   return createCharacterCard(1.85, 2.85, (c, state, t) => {
-    c.save(); c.translate(256, 452 + Math.sin(t * 3.5) * 6);
+    const lunge = state.action === 'lunge' || state.action === 'frozen';
+    const sway = Math.sin(t * 3.8) * 6;
+    c.save(); c.translate(256, 452 + sway);
     for (const s of [-1, 1]) {
       c.beginPath(); c.roundRect(s * 34 - 24, 72, 48, 198, 20); sf(c, '#38bdf8', 9);
       c.beginPath(); c.roundRect(s * 34 - 30, 252, 64, 32, 14); sf(c, '#38bdf8', 8);
@@ -485,12 +691,12 @@ export function createToyBonnieCard() {
     c.beginPath(); c.moveTo(0, -58); c.lineTo(-34, -76); c.lineTo(-34, -40); c.closePath(); sf(c, '#ef4444', 7);
     c.beginPath(); c.moveTo(0, -58); c.lineTo(34, -76); c.lineTo(34, -40); c.closePath(); sf(c, '#ef4444', 7);
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 68, -48); c.rotate(s * 0.35);
+      c.save(); c.translate(s * 68, -48); c.rotate(s * (lunge ? -1.15 : 0.35) + Math.sin(t * 4 + s) * 0.12);
       c.beginPath(); c.roundRect(-18, 0, 36, 132, 16); sf(c, '#38bdf8', 8.5); c.restore();
     }
-    c.save(); c.translate(0, -162);
+    c.save(); c.translate(0, -162); c.rotate(fnafTwitch(t, lunge));
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 30, -64); c.rotate(s * 0.14);
+      c.save(); c.translate(s * 30, -64); c.rotate(s * 0.14 + Math.sin(t * 3 + s) * 0.05);
       c.beginPath(); c.roundRect(-18, -112, 36, 118, 18); sf(c, '#38bdf8', 9);
       c.fillStyle = '#bae6fd'; c.beginPath(); c.roundRect(-9, -92, 18, 82, 9); c.fill(); c.restore();
     }
@@ -499,8 +705,8 @@ export function createToyBonnieCard() {
     c.fillStyle = '#ef4444'; c.beginPath(); c.arc(-48, 18, 15, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(48, 18, 15, 0, Math.PI * 2); c.fill();
     for (const ex of [-26, 26]) {
       c.beginPath(); c.arc(ex, -14, 18, 0, Math.PI * 2); sf(c, '#ffffff', 6.5);
-      c.fillStyle = '#22c55e'; c.beginPath(); c.arc(ex, -14, 10, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#111'; c.beginPath(); c.arc(ex, -14, 5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#22c55e'; c.beginPath(); c.arc(ex, -14, lunge ? 6 : 10, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#111'; c.beginPath(); c.arc(ex, -14, lunge ? 3 : 5, 0, Math.PI * 2); c.fill();
     }
     c.restore(); c.restore();
   });
@@ -508,7 +714,8 @@ export function createToyBonnieCard() {
 
 export function createBalloonBoyCard() {
   return createCharacterCard(1.55, 2.25, (c, state, t) => {
-    c.save(); c.translate(256, 488 + Math.sin(t * 4.5) * 6);
+    const bounce = Math.abs(Math.sin(t * 5.2)) * 10;
+    c.save(); c.translate(256, 488 - bounce);
     for (const s of [-1, 1]) {
       c.beginPath(); c.roundRect(s * 30 - 22, 68, 44, 146, 16); sf(c, '#1d4ed8', 9);
       c.beginPath(); c.roundRect(s * 30 - 28, 200, 62, 32, 12); sf(c, '#78350f', 8);
@@ -517,15 +724,14 @@ export function createBalloonBoyCard() {
     c.fillStyle = '#dc2626'; c.fillRect(-58, -32, 116, 28); c.fillRect(-58, 22, 116, 28);
     c.beginPath(); c.roundRect(-64, -68, 128, 152, 42); sf(c, null, 10);
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 66, -34); c.rotate(s * 0.45);
+      c.save(); c.translate(s * 66, -34); c.rotate(s * 0.45 + Math.sin(t * 6 + s) * 0.14);
       c.beginPath(); c.roundRect(-16, 0, 32, 92, 14); sf(c, '#dc2626', 8); c.restore();
     }
-    // Stolen AA Battery!
-    c.save(); c.translate(92, 10);
+    c.save(); c.translate(92, 6 + Math.sin(t * 6) * 8);
     c.beginPath(); c.roundRect(-22, -34, 44, 68, 8); sf(c, '#facc15', 7);
     c.fillStyle = '#141224'; c.fillRect(-18, 0, 36, 30); c.restore();
 
-    c.save(); c.translate(0, -142);
+    c.save(); c.translate(0, -142); c.rotate(Math.sin(t * 4) * 0.08);
     c.beginPath(); c.arc(0, 0, 66, 0, Math.PI * 2); sf(c, '#fed7aa', 10);
     c.beginPath(); c.arc(0, -14, 67, Math.PI, Math.PI * 2); c.closePath(); sf(c, '#dc2626', 9.5);
     const pw = 36 * Math.abs(Math.cos(t * 16)) + 8;
@@ -542,8 +748,10 @@ export function createBalloonBoyCard() {
 
 export function createToyChicaCard() {
   return createCharacterCard(1.80, 2.70, (c, state, t) => {
-    const stride = Math.sin(t * 10);
-    c.save(); c.translate(256, 455 - Math.abs(Math.cos(t * 10)) * 12);
+    const lunge = state.action === 'lunge' || state.action === 'frozen';
+    const stalk = state.action === 'stalk' || lunge;
+    const stride = stalk ? Math.sin(t * 11) : Math.sin(t * 2.8) * 0.18;
+    c.save(); c.translate(256, 455 - Math.abs(Math.cos(t * (stalk ? 11 : 2.8))) * (stalk ? 14 : 4));
     for (const side of [-1, 1]) {
       c.save(); c.translate(side * 24, 68); c.rotate(side * stride * 0.55);
       c.beginPath(); c.roundRect(-20, 0, 40, 96, 16); sf(c, '#facc15', 8.5);
@@ -557,11 +765,11 @@ export function createToyChicaCard() {
     c.fillStyle = '#ec4899'; c.font = '900 15px "Liberation Sans", sans-serif'; c.textAlign = 'center';
     c.fillText("LET'S", 0, -10); c.fillText('PARTY!', 0, 6);
     for (const side of [-1, 1]) {
-      c.save(); c.translate(side * 60, -48); c.rotate(side * 0.55 + Math.sin(t * 10 + side) * 0.22);
+      c.save(); c.translate(side * 60, -48); c.rotate(side * (lunge ? -1.25 : 0.45) + Math.sin(t * 10 + side) * 0.22);
       c.beginPath(); c.roundRect(-18, 0, 36, 118, 16); sf(c, '#facc15', 8.5);
       c.beginPath(); c.arc(0, 124, 18, 0, Math.PI * 2); sf(c, '#facc15', 7.5); c.restore();
     }
-    c.save(); c.translate(0, -152);
+    c.save(); c.translate(0, -152); c.rotate(fnafTwitch(t, lunge));
     for (const rot of [-0.35, 0, 0.35]) {
       c.save(); c.translate(0, -68); c.rotate(rot);
       c.beginPath(); c.ellipse(0, -18, 12, 24, 0, 0, Math.PI * 2); sf(c, '#facc15', 7); c.restore();
@@ -572,17 +780,19 @@ export function createToyChicaCard() {
       c.beginPath(); c.arc(ex, -14, 18, 0, Math.PI * 2); c.fillStyle = '#09060e'; c.fill();
       c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex - 4, -14, 5.5, 0, Math.PI * 2); c.fill();
     }
-    c.beginPath(); c.ellipse(0, 26, 24, 20, 0, 0, Math.PI * 2); sf(c, '#0c0812', 7);
+    c.beginPath(); c.ellipse(0, 26, 24, lunge ? 26 : 18, 0, 0, Math.PI * 2); sf(c, '#0c0812', 7);
     c.restore(); c.restore();
   });
 }
 
 export function createPuppetCard() {
   return createCharacterCard(1.75, 2.75, (c, state, t) => {
-    const angry = !!state.angry;
-    c.save(); c.translate(256, 390 + Math.sin(t * 2.8) * 14);
+    const act = state.action || 'lurk';
+    const angry = !!state.angry || act === 'lunge';
+    const friendly = act === 'friendly';
+    c.save(); c.translate(256, 390 + Math.sin(t * 2.8) * 16);
     for (const side of [-1, 1]) {
-      c.save(); c.translate(side * 24, 132); c.rotate(side * 0.08 + Math.sin(t * 2.5 + side) * 0.06);
+      c.save(); c.translate(side * 24, 132); c.rotate(side * 0.08 + Math.sin(t * 2.5 + side) * 0.07);
       c.beginPath(); c.roundRect(-14, 0, 28, 195, 14); sf(c, '#120e1c', 8);
       c.fillStyle = '#f8fafc'; for (let y = 26; y < 175; y += 34) c.fillRect(-10, y, 20, 14); c.restore();
     }
@@ -590,13 +800,14 @@ export function createPuppetCard() {
     sf(c, '#120e1c', 9.5);
     for (const by of [-8, 36, 80]) { c.beginPath(); c.arc(0, by, 11, 0, Math.PI * 2); sf(c, '#f8fafc', 5); }
     for (const side of [-1, 1]) {
-      c.save(); c.translate(side * 38, -28); c.rotate(side * (angry ? -1.05 : -0.45) + Math.sin(t * 3.0 + side) * 0.12);
+      const armAng = angry ? -1.10 : (friendly ? 0.25 : -0.45);
+      c.save(); c.translate(side * 38, -28); c.rotate(side * armAng + Math.sin(t * 3.0 + side) * 0.14);
       c.beginPath(); c.roundRect(0, -13, side * 145, 26, 13); sf(c, '#120e1c', 8);
       c.fillStyle = '#f8fafc'; for (let s = 1; s <= 4; s++) c.fillRect(side * (s * 28) - 6, -9, 12, 18);
       for (let f = -1; f <= 1; f++) { c.beginPath(); c.moveTo(side * 142, 0); c.lineTo(side * 176, f * 18); c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round'; c.stroke(); }
       c.restore();
     }
-    c.save(); c.translate(0, -136); c.rotate(Math.sin(t * 2.0) * 0.07);
+    c.save(); c.translate(0, -136); c.rotate(friendly ? (0.16 + Math.sin(t * 2) * 0.04) : Math.sin(t * 2.2) * 0.08);
     c.beginPath(); c.ellipse(0, 0, 68, 84, 0, 0, Math.PI * 2); sf(c, '#ffffff', 10);
     c.fillStyle = '#7e22ce';
     for (const sx of [-28, 28]) {
@@ -604,24 +815,25 @@ export function createPuppetCard() {
     }
     for (const sx of [-28, 28]) {
       c.beginPath(); c.ellipse(sx, -14, 16, 20, 0, 0, Math.PI * 2); c.fillStyle = '#09060e'; c.fill();
-      if (angry) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx, -14, 5.5, 0, Math.PI * 2); c.fill(); }
+      if (angry || friendly) { c.fillStyle = friendly ? '#fde047' : '#ffffff'; c.beginPath(); c.arc(sx, -14, 5.5, 0, Math.PI * 2); c.fill(); }
     }
     c.fillStyle = '#ef4444'; c.beginPath(); c.arc(-46, 16, 14, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(46, 16, 14, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#dc2626'; c.lineWidth = 8.5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-32, 34); c.quadraticCurveTo(0, 56, 32, 34); c.stroke();
+    c.beginPath(); c.moveTo(-32, 34); c.quadraticCurveTo(0, friendly ? 62 : 54, 32, 34); c.stroke();
     c.restore(); c.restore();
   });
 }
 
 export function createMangleCard() {
   return createCharacterCard(2.1, 2.1, (c, state, t) => {
+    const lunge = state.action === 'lunge';
     c.save(); c.translate(256, 256);
     for (const [jx, jy] of [[-165, -240], [-75, -245], [85, -245], [170, -238]]) {
-      c.beginPath(); c.moveTo(0, 10); c.quadraticCurveTo(jx * 0.5, jy * 0.5 + Math.sin(t * 4) * 18, jx, jy);
+      c.beginPath(); c.moveTo(0, 10); c.quadraticCurveTo(jx * 0.5, jy * 0.5 + Math.sin(t * 4.5) * 20, jx, jy);
       c.strokeStyle = INK; c.lineWidth = 26; c.lineCap = 'round'; c.stroke();
       c.strokeStyle = '#64748b'; c.lineWidth = 14; c.stroke();
     }
-    c.save(); c.translate(0, 58); c.rotate(Math.PI + Math.sin(t * 2.4) * 0.14);
+    c.save(); c.translate(0, lunge ? 86 : 58); c.rotate(Math.PI + Math.sin(t * 2.8) * 0.16);
     for (const side of [-1, 1]) {
       c.beginPath(); c.moveTo(side * 28, -48); c.lineTo(side * 66, -112); c.lineTo(side * 60, -32); c.closePath(); sf(c, '#ffffff', 8.5);
       c.fillStyle = '#ec4899'; c.beginPath(); c.arc(side * 48, -72, 13, 0, Math.PI * 2); c.fill();
@@ -640,20 +852,32 @@ export function createBearCard(isGolden = false) {
   const main = isGolden ? '#eab308' : '#854d27';
   const muz = isGolden ? '#fde047' : '#c0824d';
   return createCharacterCard(2.15, 3.15, (c, state, t) => {
-    c.save(); c.translate(256, 444 + Math.sin(t * 2.0) * 4);
-    for (const s of [-1, 1]) {
-      c.beginPath(); c.roundRect(s * 46 - 30, 84, 60, 188, 24); sf(c, main, 9.5);
-      c.beginPath(); c.roundRect(s * 46 - 38, 260, 82, 38, 16); sf(c, main, 9);
+    const act = state.action || 'lurk';
+    const slumped = act === 'slumped' || (isGolden && act === 'lurk');
+    const lunge = act === 'lunge';
+    c.save(); c.translate(256, (slumped ? 545 : 444) + Math.sin(t * 2.2) * 5);
+    if (slumped) {
+      // Slumped forward seated legs!
+      for (const s of [-1, 1]) {
+        c.save(); c.translate(s * 54, 78); c.rotate(s * 0.42);
+        c.beginPath(); c.roundRect(-28, 0, 56, 135, 22); sf(c, main, 9);
+        c.beginPath(); c.roundRect(-34, 118, 72, 34, 14); sf(c, main, 8.5); c.restore();
+      }
+    } else {
+      for (const s of [-1, 1]) {
+        c.beginPath(); c.roundRect(s * 46 - 30, 84, 60, 188, 24); sf(c, main, 9.5);
+        c.beginPath(); c.roundRect(s * 46 - 38, 260, 82, 38, 16); sf(c, main, 9);
+      }
     }
     c.beginPath(); c.roundRect(-88, -94, 176, 198, 52); sf(c, main, 10);
     c.beginPath(); c.ellipse(0, 16, 58, 72, 0, 0, Math.PI * 2); sf(c, muz, 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(-36, -84); c.lineTo(-36, -44); c.closePath(); sf(c, '#141122', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(36, -84); c.lineTo(36, -44); c.closePath(); sf(c, '#141122', 7);
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 88, -56); c.rotate(s * 0.25);
+      c.save(); c.translate(s * 88, -56); c.rotate(s * (lunge ? -1.15 : 0.25) + Math.sin(t * 3 + s) * 0.08);
       c.beginPath(); c.roundRect(-24, 0, 48, 168, 20); sf(c, main, 9); c.restore();
     }
-    c.save(); c.translate(0, -184); if (isGolden) c.rotate(0.14);
+    c.save(); c.translate(0, -184); c.rotate(slumped ? 0.22 : fnafTwitch(t, lunge || isGolden));
     for (const sx of [-68, 68]) {
       c.beginPath(); c.arc(sx, -66, 28, 0, Math.PI * 2); sf(c, main, 9);
       c.beginPath(); c.arc(sx, -66, 14, 0, Math.PI * 2); c.fillStyle = '#181422'; c.fill();
@@ -665,8 +889,8 @@ export function createBearCard(isGolden = false) {
     c.beginPath(); c.roundRect(-50, -82, 100, 14, 6); sf(c, '#141122', 8);
     for (const sx of [-30, 30]) {
       c.beginPath(); c.arc(sx, -22, 18, 0, Math.PI * 2); c.fillStyle = '#08060e'; c.fill();
-      if (!isGolden || Math.sin(t * 8) > 0.15) {
-        c.fillStyle = '#ffffff'; c.beginPath(); c.arc(sx, -22, 5.5, 0, Math.PI * 2); c.fill();
+      if (!isGolden || Math.sin(t * 9) > 0.05 || lunge) {
+        c.fillStyle = isGolden ? '#fef08a' : '#ffffff'; c.beginPath(); c.arc(sx, -22, 6, 0, Math.PI * 2); c.fill();
       }
     }
     c.restore(); c.restore();
@@ -674,7 +898,7 @@ export function createBearCard(isGolden = false) {
 }
 
 // ============================================================================
-// FLOATING 3D STORY COUNTER BADGE (Supports heart, bolt, clock, calendar, coin!)
+// FLOATING 3D STORY COUNTER BADGE
 // ============================================================================
 export function createCounterBadgeV3() {
   const cv = document.createElement('canvas');
@@ -698,7 +922,6 @@ export function createCounterBadgeV3() {
     ctx.fillStyle = danger ? '#4a0b15' : '#18122b'; ctx.fill();
     ctx.strokeStyle = danger ? '#ff4d62' : '#22144a'; ctx.lineWidth = 8; ctx.stroke();
 
-    // Crisp vector icon on left
     ctx.save(); ctx.translate(68, 58);
     if (icon === 'bolt') {
       ctx.beginPath(); ctx.moveTo(6, -24); ctx.lineTo(-14, 4); ctx.lineTo(2, 4); ctx.lineTo(-6, 26); ctx.lineTo(16, -4); ctx.lineTo(0, -4); ctx.closePath();
@@ -709,6 +932,9 @@ export function createCounterBadgeV3() {
     } else if (icon === 'coin') {
       ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = '#713f12'; ctx.lineWidth = 4; ctx.stroke();
       ctx.fillStyle = '#713f12'; ctx.font = '900 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('$', 0, 2);
+    } else if (icon === 'calendar') {
+      ctx.beginPath(); ctx.roundRect(-20, -18, 40, 38, 6); ctx.fillStyle = '#f8fafc'; ctx.fill(); ctx.strokeStyle = '#18122b'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(-18, -16, 36, 12);
     } else {
       ctx.scale(1.65, 1.65); ctx.beginPath();
       ctx.moveTo(0, 9); ctx.bezierCurveTo(-15, -2, -14, -14, -5, -14); ctx.bezierCurveTo(-1, -14, 0, -9, 0, -7);

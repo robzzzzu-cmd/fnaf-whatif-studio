@@ -11,7 +11,7 @@
   "episode": {
     "target_minutes": 8.5,
     "target_words": 1450,
-    "target_scenes": 34,
+    "target_scenes": 90,
     "fps": 24,
     "landscape_width": 1280,
     "landscape_height": 720,

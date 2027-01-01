@@ -1,19 +1,47 @@
 /**
- * Data-Driven V3 Hybrid TOI Scene Director
- * Reads ANY Gemini-generated episode timeline JSON and stages:
- *   - All 6 densely dressed 3D sets
- *   - All 10 illustrated 2.5D shadow-casting FNAF characters
- *   - Dynamic camera paths automatically adapted for 16:9 landscape OR native 9:16 vertical Shorts!
- *   - 3 high-CTR 16:9 YouTube thumbnails
+ * Data-Driven V4 Hybrid TOI Scene Director
+ * Strictly obeys beat-level choreography from timeline.json:
+ *   - Supports all 8 z-fight-free 3D sets (office, hallway_corridor, dining, parts_service, prize_corner, vent_shaft, sunrise_exit, bus_stop)
+ *   - Strictly non-colliding spatial zones for animatronics (never walks through office desk/fan!)
+ *   - Dynamically moves office swivel chair aside whenever the guard is standing!
+ *   - Smooth eased camera presets (12 angles) + reaction camera shake + Dutch tilt on panic
+ *   - Time-freeze FX (halts fan, lights, and animatronics with icy shockwave!), speed lines, and talking lip-sync
  */
 
 import * as THREE from '/three/three.module.js';
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
+function easeOutCubic(t) { const u = clamp(t, 0, 1); return 1 - Math.pow(1 - u, 3); }
+function easeInOutSine(t) { const u = clamp(t, 0, 1); return -(Math.cos(Math.PI * u) - 1) / 2; }
 function smoothstep(e0, e1, x) {
   const t = clamp((x - e0) / (e1 - e0 || 1e-6), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+// Parse either legacy string "foxy" or V4 structured {name, zone, action}
+function normalizeAnimList(rawList, sc) {
+  if (!Array.isArray(rawList)) return [];
+  const defaultAction = sc.fx === 'time_freeze' ? 'frozen' : (sc.red_alert ? 'lunge' : 'stalk');
+  return rawList.slice(0, 3).map((item, idx) => {
+    if (typeof item === 'string') {
+      return { name: item, zone: 'auto', action: defaultAction, idx };
+    }
+    return {
+      name: item.name || 'foxy',
+      zone: item.zone || 'auto',
+      action: item.action || defaultAction,
+      idx,
+    };
+  });
+}
+
+function isSpeakingAt(sc, t) {
+  if (!sc.captions || !sc.captions.length) return true;
+  for (const card of sc.captions) {
+    if (t >= card.start - 0.05 && t <= card.end + 0.05) return true;
+  }
+  return false;
 }
 
 export function createDirector(ctx) {
@@ -26,14 +54,19 @@ export function createDirector(ctx) {
   }
 
   function hideAll() {
-    for (const a of Object.values(actors)) a.visible = false;
+    for (const a of Object.values(actors)) {
+      a.visible = false;
+      a.scale.set(1, 1, 1);
+    }
     flCone.visible = false;
   }
 
-  function applyCamera(camPos, lookAt, fovBase, isVertical) {
-    // Automatically widen vertical FOV slightly so full-body characters + sets frame crisply on 9:16 phones!
+  function applyCamera(camPos, lookAt, fovBase, isVertical, roll = 0, shakeAmt = 0, t = 0) {
     const fov = isVertical ? Math.min(64, fovBase + 16) : fovBase;
-    camera.position.set(camPos[0], camPos[1], camPos[2]);
+    const sx = shakeAmt ? Math.sin(t * 54) * shakeAmt : 0;
+    const sy = shakeAmt ? Math.cos(t * 67) * shakeAmt * 0.7 : 0;
+    camera.position.set(camPos[0] + sx, camPos[1] + sy, camPos[2]);
+    camera.up.set(Math.sin(roll), Math.cos(roll), 0);
     camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov = fov;
@@ -41,69 +74,147 @@ export function createDirector(ctx) {
     }
   }
 
+  function resolveAnimZone(setName, zone, name, idx, e, isFrozen) {
+    if (name === 'mangle' || zone === 'ceiling') {
+      return [0.35, 2.08, -0.25, 0];
+    }
+    if (setName === 'office') {
+      if (zone === 'left_vent')  return [-3.08, 0.0, isFrozen ? -2.75 : lerp(-3.15, -2.55, e), 0.42];
+      if (zone === 'right_vent') return [ 3.08, 0.0, isFrozen ? -2.75 : lerp(-3.15, -2.55, e), -0.42];
+      if (zone === 'hall_far')   return [0.05, 0.0, isFrozen ? -6.2 : lerp(-7.8, -5.0, e), 0];
+      if (zone === 'hall_door')  return [0.08, 0.0, isFrozen ? -3.05 : lerp(-3.8, -2.85, e), -0.08];
+      if (zone === 'behind_desk_left')  return [-1.25, 0.0, -2.55, 0.16];
+      if (zone === 'behind_desk_right') return [ 1.15, 0.0, -2.55, -0.18];
+      if (zone === 'slumped_floor')     return [ 0.65, 0.0, 0.25, -0.22];
+      if (zone === 'office_front_right') return [1.62, 0.0, isFrozen ? 0.35 : lerp(-0.35, 0.55, e), -0.34];
+      // Smart collision-free auto slots (NEVER overlapping desk z = -2.00..-0.90!)
+      const autoOffice = [
+        [1.55, 0.0, isFrozen ? 0.25 : lerp(-0.30, 0.50, e), -0.32],  // clearly IN FRONT of desk!
+        [0.05, 0.0, -2.85, -0.08],                                   // clearly at hallway doorway BEHIND desk!
+        [-3.08, 0.0, -2.72, 0.40],                                   // clearly peeking from left vent!
+      ];
+      return autoOffice[idx % autoOffice.length];
+    }
+    if (setName === 'hallway_corridor') {
+      const zOff = idx * -2.2;
+      return [idx === 0 ? 0.35 : (idx === 1 ? -0.95 : 1.05), 0.0, isFrozen ? (-2.2 + zOff) : lerp(-5.5 + zOff, -1.6 + zOff, e), idx === 1 ? 0.18 : -0.18];
+    }
+    if (setName === 'vent_shaft') {
+      return [0.0, 0.0, isFrozen ? -2.2 : lerp(-5.2, -1.6, e), 0];
+    }
+    if (setName === 'dining') {
+      return [isFrozen ? 2.4 + idx * 1.4 : lerp(4.2, 2.0, e) + idx * 1.45, 0.0, -0.20, -0.15];
+    }
+    if (setName === 'prize_corner') {
+      if (name === 'puppet') return [1.65, lerp(0.55, 0.96, e), -1.10, -0.20];
+      return [-1.85 + idx * 1.5, 0.0, -1.55, 0.20];
+    }
+    if (setName === 'parts_service') {
+      const ps = [
+        [1.25, 0.0, -1.10, -0.28],
+        [-1.85, 0.0, -1.60, 0.28],
+        [0.20, 0.0, -2.25, 0.0],
+      ];
+      return ps[idx % ps.length];
+    }
+    return [1.65 + idx * 1.1, 0.0, -0.95, -0.28];
+  }
+
   function stageScene(sc, p, t, isVertical = false) {
     hideAll();
-    const cue = { rewind: null, sixAM: null, itsMe: false };
+    const fx = sc.fx || 'none';
+    const isFrozen = fx === 'time_freeze';
+    const cue = {
+      rewind: null,
+      sixAM: null,
+      itsMe: !!sc.its_me || fx === 'its_me',
+      timeFreeze: isFrozen ? { p } : null,
+      speedLines: fx === 'speed_lines' || sc.hero_pose === 'sprint_profile',
+      redAlert: !!sc.red_alert || fx === 'red_alert',
+    };
 
-    // Handle VHS Rewind death beat cleanly
-    if (sc.rewind_beat && p >= 0.56 && p <= 0.78) {
+    // Dedicated crisp VHS Rewind beat
+    if (sc.rewind_beat || fx === 'rewind_beat') {
       cue.rewind = {
         from: sc.counter_start ?? 100,
         to: sc.counter_end ?? 99,
         icon: sc.counter_icon || 'heart',
-        phase: (p - 0.56) / 0.22,
+        phase: p,
       };
       return cue;
     }
 
-    // Handle 6:00 AM victory flip beat
-    if (sc.six_am_beat && p < 0.36) {
-      cue.sixAM = { flip: smoothstep(0.10, 0.24, p) };
+    // Dedicated crisp 6:00 AM victory flip beat
+    if (sc.six_am_beat || fx === 'six_am_beat') {
+      cue.sixAM = { flip: smoothstep(0.18, 0.45, p) };
       return cue;
     }
 
     const setName = showSet(sc.set || 'office');
     const guard = actors.guard;
     guard.visible = true;
+    const e = easeInOutSine(p);
+    const ePop = easeOutCubic(p);
 
-    // Set lighting & atmosphere per environment
+    // 1. Lighting & live set prop animation (respects time_freeze!)
     if (setName === 'office') {
-      const red = !!sc.red_alert;
-      scene.background = new THREE.Color(red ? 0x260910 : 0x1b1633);
-      scene.fog = new THREE.FogExp2(red ? 0x260910 : 0x1b1633, 0.032);
-      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(red ? 0xff9a9a : 0xffe6ba); sun.intensity = 2.4;
-      hemi.color.setHex(red ? 0xfca5a5 : 0xbae6fd); hemi.groundColor.setHex(0x281e42); hemi.intensity = 1.45;
+      const red = cue.redAlert;
+      const bgHex = isFrozen ? 0x0f253d : (red ? 0x260910 : 0x1b1633);
+      scene.background = new THREE.Color(bgHex);
+      scene.fog = new THREE.FogExp2(bgHex, 0.028);
+      sun.position.set(-4.5, 7.5, 5.5);
+      sun.color.setHex(isFrozen ? 0xbae6fd : (red ? 0xff9a9a : 0xffe6ba));
+      sun.intensity = isFrozen ? 2.6 : 2.5;
+      hemi.color.setHex(isFrozen ? 0x7dd3fc : (red ? 0xfca5a5 : 0xbae6fd));
+      hemi.groundColor.setHex(0x281e42); hemi.intensity = 1.5;
+
       const u = sets.office.userData;
-      u.fanBlades.rotation.z = t * 18;
+      if (!isFrozen) u.fanBlades.rotation.z = t * 18;
       u.stickyGrp.visible = !!sc.sticky_notes;
       u.redAlert.intensity = red ? (10 + 8 * Math.sin(t * 14)) : 0;
       u.updateClock(sc.night || 'NIGHT 1', sc.clock || '12:00 AM');
+    } else if (setName === 'hallway_corridor') {
+      const bgHex = isFrozen ? 0x0f253d : (cue.redAlert ? 0x280812 : 0x18132e);
+      scene.background = new THREE.Color(bgHex);
+      scene.fog = new THREE.FogExp2(bgHex, 0.042);
+      sun.position.set(-3.0, 7.5, 5.0); sun.color.setHex(isFrozen ? 0xbae6fd : 0xffe6c2); sun.intensity = 2.4;
+      hemi.color.setHex(0x93c5fd); hemi.groundColor.setHex(0x221a3c); hemi.intensity = 1.4;
+      const flicker = fx === 'flashlight_flicker' ? (Math.sin(t * 32) > 0 ? 15 : 4) : 12;
+      sets.hallway_corridor.userData.lamps.forEach((l, i) => { l.intensity = i === 1 ? flicker : 11; });
+    } else if (setName === 'vent_shaft') {
+      scene.background = new THREE.Color(0x0c111d);
+      scene.fog = new THREE.FogExp2(0x0c111d, 0.065);
+      sun.position.set(0, 3.0, 4.0); sun.color.setHex(0xe2e8f0); sun.intensity = 2.2;
+      hemi.color.setHex(0x94a3b8); hemi.groundColor.setHex(0x1e293b); hemi.intensity = 1.35;
+      if (!isFrozen) sets.vent_shaft.userData.ventFan.rotation.z = t * 7.5;
     } else if (setName === 'dining') {
-      scene.background = new THREE.Color(0x211940);
-      scene.fog = new THREE.FogExp2(0x211940, 0.022);
-      sun.position.set(-5.0, 8.5, 6.5); sun.color.setHex(0xffebc2); sun.intensity = 2.7;
+      const bgHex = isFrozen ? 0x102840 : 0x211940;
+      scene.background = new THREE.Color(bgHex);
+      scene.fog = new THREE.FogExp2(bgHex, 0.022);
+      sun.position.set(-5.0, 8.5, 6.5); sun.color.setHex(isFrozen ? 0xbae6fd : 0xffebc2); sun.intensity = 2.7;
       hemi.color.setHex(0xc4b5fd); hemi.groundColor.setHex(0x2a1d4a); hemi.intensity = 1.45;
     } else if (setName === 'parts_service') {
-      scene.background = new THREE.Color(0x161524);
-      scene.fog = new THREE.FogExp2(0x161524, 0.034);
-      sun.position.set(-4.0, 7.5, 5.5); sun.color.setHex(0xfecaca); sun.intensity = 2.3;
+      scene.background = new THREE.Color(isFrozen ? 0x0f2438 : 0x161524);
+      scene.fog = new THREE.FogExp2(isFrozen ? 0x0f2438 : 0x161524, 0.032);
+      sun.position.set(-4.0, 7.5, 5.5); sun.color.setHex(isFrozen ? 0xbae6fd : 0xfecaca); sun.intensity = 2.35;
       hemi.color.setHex(0x93c5fd); hemi.groundColor.setHex(0x1e1d2b); hemi.intensity = 1.35;
     } else if (setName === 'prize_corner') {
-      scene.background = new THREE.Color(0x1b153d);
-      scene.fog = new THREE.FogExp2(0x1b153d, 0.028);
-      sun.position.set(-4.5, 8.0, 6.0); sun.color.setHex(0xfef08a); sun.intensity = 2.6;
+      scene.background = new THREE.Color(isFrozen ? 0x112545 : 0x1b153d);
+      scene.fog = new THREE.FogExp2(isFrozen ? 0x112545 : 0x1b153d, 0.026);
+      sun.position.set(-4.5, 8.0, 6.0); sun.color.setHex(isFrozen ? 0xbae6fd : 0xfef08a); sun.intensity = 2.6;
       hemi.color.setHex(0xc4b5fd); hemi.groundColor.setHex(0x211847); hemi.intensity = 1.45;
       const pu = sets.prize_corner.userData;
-      pu.gear.rotation.z = t * 5.0;
-      pu.lidPivot.rotation.x = -lerp(0.2, 1.25, smoothstep(0.15, 0.55, p));
+      if (!isFrozen) pu.gear.rotation.z = t * 5.0;
+      pu.lidPivot.rotation.x = -lerp(0.25, 1.25, smoothstep(0.10, 0.55, p));
       pu.notes.forEach((o, i) => {
-        const mp = (t * 0.42 + i / pu.notes.length) % 1;
-        o.position.set(lerp(-0.35, 1.65, mp) + Math.sin(t * 3 + i) * 0.18, lerp(1.25, 3.15, mp), -0.95);
-        o.rotation.y = t * 3 + i;
+        const nt = isFrozen ? 1.2 : t;
+        const mp = (nt * 0.42 + i / pu.notes.length) % 1;
+        o.position.set(lerp(-0.35, 1.65, mp) + Math.sin(nt * 3 + i) * 0.18, lerp(1.25, 3.15, mp), -0.95);
+        o.rotation.y = nt * 3 + i;
       });
     } else if (setName === 'sunrise_exit') {
       scene.background = new THREE.Color(0xf97316);
-      scene.fog = new THREE.FogExp2(0xfdba74, 0.015);
+      scene.fog = new THREE.FogExp2(0xfdba74, 0.014);
       sun.position.set(0, 7.5, -10); sun.color.setHex(0xfffbeb); sun.intensity = 3.2;
       hemi.color.setHex(0xfef08a); hemi.groundColor.setHex(0x9a3412); hemi.intensity = 1.6;
       sets.sunrise_exit.userData.confetti.forEach((cm, i) => {
@@ -118,151 +229,161 @@ export function createDirector(ctx) {
       hemi.color.setHex(0x93c5fd); hemi.groundColor.setHex(0x7c2d12); hemi.intensity = 1.55;
     }
 
-    if (sc.its_me && Math.sin(t * 26) > 0.35) cue.itsMe = true;
+    // 2. Normalize Hero Pose & Animatronics — STRICTLY obeying the beat's instructions!
+    const rawPose = sc.hero_pose || 'stand_idle';
+    const heroPose = rawPose === 'stand' ? 'stand_idle' : rawPose;
+    const isSitting = heroPose === 'sit_chair' || heroPose === 'sit_mask' || heroPose === 'sit_mask_coffee';
+    const maskOn = !!sc.hero_mask || heroPose === 'sit_mask';
+    const heroHolding = sc.hero_holding || 'none';
+    const heroMood = sc.hero_mood || 'cool';
+    const speaking = isSpeakingAt(sc, t);
+    const animItems = normalizeAnimList(sc.animatronics, sc);
+    const camMode = sc.camera || 'wide_establish';
 
-    // Counter value interpolation / flip
-    const cStart = sc.counter_start ?? 100;
+    // 3. Place Guard cleanly inside current set with ZERO chair/desk collision!
+    let gx = -1.05, gy = 0, gz = 0.55, gRot = 0.14;
+    if (setName === 'office') {
+      const chair = sets.office.userData.chair;
+      if (isSitting) {
+        gx = -1.05; gy = 0; gz = 0.25; gRot = 0.22;
+        chair.position.set(-1.05, 0, -0.06); chair.rotation.y = 0.22;
+      } else {
+        // Roll office chair cleanly out of the way so it NEVER slices through the standing guard!
+        chair.position.set(-2.55, 0, 0.35); chair.rotation.y = 0.65;
+        gx = animItems.length ? -1.18 : lerp(-0.85, -0.35, e);
+        gy = 0; gz = 0.60; gRot = animItems.length ? 0.18 : 0.06;
+      }
+    } else if (setName === 'dining') {
+      if (heroPose === 'sprint_profile' || heroPose === 'walk_profile' || camMode === 'side_sprint') {
+        gx = lerp(-3.4, 2.8, e); gy = 0; gz = 0.72; gRot = 0;
+      } else {
+        gx = -1.25; gy = 0; gz = 0.75; gRot = 0.15;
+      }
+    } else if (setName === 'hallway_corridor') {
+      gx = -0.55; gy = 0; gz = lerp(1.55, 0.45, e); gRot = 0.10;
+    } else if (setName === 'vent_shaft') {
+      gx = -0.25; gy = 0; gz = lerp(0.85, 0.25, e); gRot = 0.08;
+    } else if (setName === 'prize_corner') {
+      gx = heroPose === 'kneel_repair' ? -1.28 : -1.45;
+      gy = 0; gz = heroPose === 'kneel_repair' ? -0.30 : 0.35; gRot = 0.18;
+    } else if (setName === 'bus_stop') {
+      gx = isSitting ? -1.05 : -0.78;
+      gy = 0.22;
+      gz = isSitting ? -2.35 : -1.30;
+      gRot = 0.12;
+    } else if (setName === 'sunrise_exit') {
+      gx = 0; gy = 0; gz = lerp(1.5, -1.8, e); gRot = 0;
+    } else {
+      gx = -1.15; gy = 0; gz = 0.55; gRot = 0.16;
+    }
+
+    guard.position.set(gx, gy, gz);
+    guard.rotation.y = gRot;
+    const lookX = animItems.length ? 0.7 : 0;
+    guard.userData.update({ pose: heroPose, mood: heroMood, maskOn, holding: heroHolding, speaking, lookX }, t);
+
+    // Optional flashlight cone originating cleanly from flashlight lens
+    if ((heroHolding === 'flashlight' || fx === 'flashlight_flicker') && (heroPose === 'sprint_profile' || heroPose === 'peek_corner')) {
+      flCone.visible = true;
+      const dx = heroPose === 'peek_corner' ? 0.56 : 0.65;
+      const dy = heroPose === 'peek_corner' ? 1.08 : 1.30;
+      flCone.position.set(gx + dx, dy, gz + 0.08);
+    }
+
+    // 4. Place Animatronics into strictly collision-free zones!
+    let primaryAnimPos = null;
+    for (const item of animItems) {
+      const a = actors[item.name];
+      if (!a) continue;
+      a.visible = true;
+      const aFrozen = isFrozen || item.action === 'frozen';
+      const [ax, ay, az, ar] = resolveAnimZone(setName, item.zone, item.name, item.idx, e, aFrozen);
+      a.position.set(ax, item.name === 'puppet' ? Math.max(0.35, ay) : ay, az);
+      a.rotation.y = ar;
+      a.userData.update({
+        action: aFrozen ? 'frozen' : item.action,
+        angry: item.action === 'lunge' || cue.redAlert,
+        lunging: item.action === 'lunge',
+        frozen: aFrozen,
+        frozenT: 0.75 + item.idx * 0.4,
+      }, t);
+      if (!primaryAnimPos) primaryAnimPos = [ax, ay + 1.55, az];
+    }
+
+    // 5. Smooth Eased 12-Preset Camera Choreography + Subtle Reaction Shake!
+    const shake = (cue.redAlert || heroPose === 'panic_dodge' || animItems.some((a) => a.action === 'lunge' && !isFrozen)) ? 0.032 : 0;
+
+    if (camMode === 'side_sprint') {
+      applyCamera([gx + 0.85, 1.72, isVertical ? 6.2 : 5.35], [gx + 0.75, 1.32, -0.6], 45, isVertical, 0, shake, t);
+    } else if (camMode === 'closeup_face') {
+      applyCamera([lerp(gx - 0.55, gx + 0.45, ePop), 1.92, gz + 2.05], [gx, 1.82, gz], 38, isVertical, 0, shake * 0.6, t);
+    } else if (camMode === 'closeup_monster' && primaryAnimPos) {
+      applyCamera([lerp(primaryAnimPos[0] - 0.6, primaryAnimPos[0] + 0.4, ePop), primaryAnimPos[1] + 0.15, primaryAnimPos[2] + 2.55], primaryAnimPos, 40, isVertical, -0.04, shake, t);
+    } else if (camMode === 'vent_peek') {
+      const side = animItems[0]?.zone === 'right_vent' ? 1 : -1;
+      applyCamera([side * 1.45, 1.35, lerp(-0.2, -0.65, ePop)], [side * 3.05, 1.10, -2.85], 42, isVertical, side * 0.04, shake, t);
+    } else if (camMode === 'ceiling_look_up') {
+      applyCamera([gx - 0.4, 1.30, gz + 2.6], [0.35, 2.35, -0.25], 46, isVertical, 0, shake, t);
+    } else if (camMode === 'dutch_panic') {
+      applyCamera([lerp(-1.55, -0.85, ePop), 1.55, lerp(4.1, 3.35, ePop)], [0.25, 1.48, -0.35], 44, isVertical, 0.11, Math.max(0.03, shake), t);
+    } else if (camMode === 'kneel_focus') {
+      applyCamera([lerp(gx - 0.7, gx + 0.8, e), 1.72, lerp(gz + 3.6, gz + 3.1, e)], [gx + 1.15, 1.35, gz - 0.75], 43, isVertical, 0, 0, t);
+    } else if (camMode === 'busstop_reveal' || setName === 'bus_stop') {
+      applyCamera([lerp(-1.75, -0.45, e), 1.74, lerp(4.3, 3.25, e)], [0.45, 1.58, -2.55], 44, isVertical, 0, 0, t);
+    } else if (camMode === 'two_shot_standoff') {
+      applyCamera([lerp(-0.45, 0.35, e), 1.66, lerp(4.45, 3.85, e)], [0.25, 1.45, 0.0], 43, isVertical, 0, shake, t);
+    } else if (camMode === 'over_shoulder') {
+      applyCamera([lerp(gx - 1.35, gx - 0.85, e), 1.72, lerp(gz + 2.85, gz + 2.35, e)], [0.35, 1.42, -1.15], 43, isVertical, 0, shake * 0.7, t);
+    } else if (camMode === 'low_monster') {
+      applyCamera([lerp(-1.75, -0.85, e), 1.28, lerp(4.15, 3.55, e)], [0.35, 1.60, -0.75], 46, isVertical, -0.05, shake, t);
+    } else if (setName === 'vent_shaft') {
+      applyCamera([0.0, 1.38, lerp(3.4, 2.5, e)], [0.0, 1.25, -2.6], 50, isVertical, 0, shake, t);
+    } else if (setName === 'sunrise_exit') {
+      applyCamera([lerp(1.8, -1.2, e), 1.65, lerp(4.5, 1.9, e)], [0, 1.45, -4.5], 46, isVertical, 0, 0, t);
+    } else {
+      applyCamera([lerp(-1.95, -0.95, e), 1.78, lerp(4.55, 4.05, e)], [0.20, 1.44, -0.75], 44, isVertical, 0, shake * 0.5, t);
+    }
+
+    // 6. Floating Story Counter Badge (cleanly above guard's head)
+    const cStart = sc.counter_start ?? sc.counter_value ?? 100;
     const cEnd = sc.counter_end ?? cStart;
     const curVal = Math.abs(cEnd - cStart) > 2
       ? Math.round(lerp(cStart, cEnd, smoothstep(0.08, 0.92, p)))
-      : (p > 0.68 ? cEnd : cStart);
+      : (p > 0.65 ? cEnd : cStart);
     const danger = (sc.counter_icon === 'heart' || !sc.counter_icon) && curVal <= 5;
-
-    // Stage Guard + Animatronics + Camera based on scene preset!
-    const camMode = sc.camera || 'wide_establish';
-    const animList = Array.isArray(sc.animatronics) ? sc.animatronics : [];
-    const heroPose = sc.hero_pose || (setName === 'dining' ? 'sprint_profile' : (setName === 'prize_corner' ? 'kneel_repair' : 'stand'));
-
-    let gx = -0.9, gy = 0, gz = 0.45, gRot = 0;
-
-    if (setName === 'dining' || camMode === 'side_sprint') {
-      gx = lerp(-3.6, 3.2, p); gy = 0; gz = 0.65; gRot = 0;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: 'sprint_profile', mood: sc.hero_mood || 'determined', holding: 'flashlight' }, t);
-      flCone.visible = true; flCone.position.set(gx + 0.62, 1.28, gz + 0.08);
-      applyCamera([gx + 0.85, 1.72, isVertical ? 6.2 : 5.45], [gx + 0.75, 1.32, -0.6], 45, isVertical);
-    } else if (setName === 'prize_corner' || camMode === 'kneel_focus') {
-      gx = -1.32; gy = 0; gz = -0.35; gRot = 0.18;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: 'kneel_repair', mood: sc.hero_mood || 'determined', holding: 'screwdriver' }, t);
-      applyCamera([lerp(-2.0, -0.5, p), 1.85, lerp(4.2, 3.7, p)], [0.25, 1.48, -1.15], 44, isVertical);
-    } else if (setName === 'bus_stop' || camMode === 'busstop_reveal') {
-      gx = -0.78; gy = 0.22; gz = -1.35; gRot = 0.12;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: 'stand', mood: sc.hero_mood || (p > 0.5 ? 'panic' : 'cool'), holding: 'coffee' }, t);
-      applyCamera([lerp(-1.85, -0.45, p), 1.72, lerp(4.5, 3.35, p)], [0.45, 1.58, -2.55], 44, isVertical);
-    } else if (setName === 'sunrise_exit') {
-      gx = 0; gy = 0; gz = lerp(1.5, -2.2, p); gRot = 0;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: 'stand', mood: 'happy', holding: 'none' }, t);
-      applyCamera([lerp(1.8, -1.4, p), 1.65, lerp(4.6, 1.8, p)], [0, 1.45, -4.5], 46, isVertical);
-    } else if (camMode === 'closeup_face') {
-      gx = -0.2; gy = 0; gz = 0.7; gRot = 0.08;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: 'stand', mood: sc.hero_mood || 'determined', maskOn: !!sc.hero_mask, holding: sc.hero_holding || 'flashlight' }, t);
-      applyCamera([lerp(-0.9, 0.7, p), 1.92, 2.75], [-0.1, 1.72, 0.65], 40, isVertical);
-    } else if (camMode === 'over_shoulder') {
-      gx = -0.95; gy = 0; gz = 0.48; gRot = -0.22;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: heroPose, mood: sc.hero_mood || 'cool', maskOn: !!sc.hero_mask, holding: sc.hero_holding || 'tablet' }, t);
-      applyCamera([lerp(-2.55, -1.95, p), 1.64, lerp(3.7, 3.25, p)], [0.2, 1.40, -0.5], 44, isVertical);
-    } else {
-      // Wide / low-angle establishing dramatic 3/4 shot
-      gx = animList.length ? -1.05 : lerp(-1.3, 0.2, p);
-      gy = 0; gz = 0.50; gRot = -0.18;
-      guard.position.set(gx, gy, gz); guard.rotation.y = gRot;
-      guard.userData.update({ pose: heroPose, mood: sc.hero_mood || 'cool', maskOn: !!sc.hero_mask, holding: sc.hero_holding || 'flashlight' }, t);
-      const camZ = camMode === 'low_monster' ? 3.8 : 4.25;
-      const camY = camMode === 'low_monster' ? 1.38 : 1.75;
-      applyCamera([lerp(-2.2, -1.1, p), camY, lerp(camZ + 0.4, camZ - 0.3, p)], [0.25, 1.42, -0.6], 45, isVertical);
-    }
-
-    // Place requested FNAF animatronics cleanly into the 3D set!
-    const slots = [
-      [1.25, 0, lerp(-1.6, -0.15, p), -0.28],
-      [2.45, 0, -1.25, -0.36],
-      [-2.35, 0, -1.55, 0.36],
-    ];
-    animList.slice(0, 3).forEach((name, idx) => {
-      const a = actors[name];
-      if (!a) return;
-      a.visible = true;
-      if (name === 'mangle') {
-        a.position.set(0.3, 1.88 + Math.sin(t * 3.5) * 0.10, -0.25);
-        a.rotation.y = 0;
-        a.userData.update({}, t);
-      } else if (name === 'puppet' && setName === 'prize_corner') {
-        a.position.set(1.65, lerp(0.55, 0.92, p), -1.05);
-        a.rotation.y = -0.18;
-        a.userData.update({ angry: false }, t);
-      } else if (setName === 'dining') {
-        a.position.set(lerp(4.4, 2.5, p) + idx * 1.4, 0, -0.15);
-        a.rotation.y = 0;
-        a.userData.update({ lunging: !!sc.red_alert }, t);
-      } else {
-        const [ax, ay, az, ar] = slots[idx];
-        a.position.set(ax, name === 'puppet' ? 0.35 : ay, az);
-        a.rotation.y = ar;
-        a.userData.update({ angry: !!sc.red_alert || camMode === 'low_monster', lunging: !!sc.red_alert }, t);
-      }
-    });
-
     counterBadge.visible = sc.show_counter !== false;
-    counterBadge.position.set(gx, gy + (heroPose === 'kneel_repair' ? 2.38 : 2.75), gz);
+    counterBadge.position.set(gx, gy + (heroPose === 'kneel_repair' ? 2.26 : 2.56), gz);
     counterBadge.userData.setValue(curVal, sc.counter_icon || 'heart', t, danger);
 
     return cue;
   }
 
-  function stageThumbnail(variant, tl) {
+  // Stage ONLY the dramatic 3D FNAF background for the TOI-Histoire comic thumbnail illustrator!
+  function stageThumbnailBackdrop(variant) {
     hideAll();
-    const t = 1.6;
-    const guard = actors.guard;
     counterBadge.visible = false;
-
+    showSet(variant === 2 ? 'hallway_corridor' : 'office');
     if (variant === 1) {
-      showSet('office');
-      scene.background = new THREE.Color(0x1b1633); scene.fog = new THREE.FogExp2(0x1b1633, 0.03);
-      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(0xffe6ba); sun.intensity = 2.6;
-      hemi.color.setHex(0xbae6fd); hemi.groundColor.setHex(0x281e42); hemi.intensity = 1.5;
+      scene.background = new THREE.Color(0x1b1638); scene.fog = new THREE.FogExp2(0x1b1638, 0.025);
+      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(0xffe6ba); sun.intensity = 2.8;
+      hemi.color.setHex(0xbae6fd); hemi.groundColor.setHex(0x281e42); hemi.intensity = 1.6;
       sets.office.userData.stickyGrp.visible = true;
-      guard.visible = true; guard.position.set(-1.35, 0, 0.95); guard.rotation.y = 0.22;
-      guard.userData.update({ pose: 'stand', mood: 'panic', holding: 'flashlight' }, t);
-      actors.foxy.visible = true; actors.foxy.position.set(0.85, 0, -0.45); actors.foxy.rotation.y = -0.22;
-      actors.foxy.userData.update({ lunging: true }, t);
-      actors.withered_bonnie.visible = true; actors.withered_bonnie.position.set(2.35, 0, -0.85); actors.withered_bonnie.rotation.y = -0.32;
-      actors.withered_bonnie.userData.update({}, t);
-      actors.puppet.visible = true; actors.puppet.position.set(-0.20, 0.45, -1.95);
-      actors.puppet.userData.update({ angry: true }, t);
-      applyCamera([-0.25, 1.80, 5.25], [0.35, 1.55, -0.5], 45, false);
+      sets.office.userData.redAlert.intensity = 0;
+      applyCamera([0.0, 1.85, 4.4], [0.0, 1.65, -2.5], 46, false);
     } else if (variant === 2) {
-      showSet('office');
-      scene.background = new THREE.Color(0x2a0810); scene.fog = new THREE.FogExp2(0x2a0810, 0.032);
-      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(0xfef08a); sun.intensity = 2.6;
-      hemi.color.setHex(0xfca5a5); hemi.groundColor.setHex(0x2d0b14); hemi.intensity = 1.45;
-      sets.office.userData.redAlert.intensity = 14;
-      guard.visible = true; guard.position.set(-1.45, 0, 1.05); guard.rotation.y = 0.22;
-      guard.userData.update({ pose: 'stand', mood: 'panic', holding: 'none' }, t);
-      actors.golden_freddy.visible = true; actors.golden_freddy.position.set(1.45, 0, -0.15); actors.golden_freddy.rotation.y = -0.32;
-      actors.golden_freddy.userData.update({}, t);
-      actors.puppet.visible = true; actors.puppet.position.set(-0.05, 0.35, -1.25);
-      actors.puppet.userData.update({ angry: false }, t);
-      applyCamera([-0.15, 1.78, 5.10], [0.25, 1.52, -0.1], 45, false);
+      scene.background = new THREE.Color(0x102a46); scene.fog = new THREE.FogExp2(0x102a46, 0.032);
+      sun.position.set(-3.0, 7.5, 5.0); sun.color.setHex(0xbae6fd); sun.intensity = 2.8;
+      hemi.color.setHex(0x7dd3fc); hemi.groundColor.setHex(0x1e293b); hemi.intensity = 1.6;
+      applyCamera([0.0, 1.80, 4.2], [0.0, 1.60, -6.0], 48, false);
     } else {
-      showSet('office');
-      scene.background = new THREE.Color(0x1b1633); scene.fog = new THREE.FogExp2(0x1b1633, 0.028);
-      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(0xffe6ba); sun.intensity = 2.7;
-      hemi.color.setHex(0xbae6fd); hemi.groundColor.setHex(0x281e42); hemi.intensity = 1.55;
+      scene.background = new THREE.Color(0x2e0912); scene.fog = new THREE.FogExp2(0x2e0912, 0.028);
+      sun.position.set(-4.5, 7.5, 5.5); sun.color.setHex(0xfef08a); sun.intensity = 2.8;
+      hemi.color.setHex(0xfca5a5); hemi.groundColor.setHex(0x2d0b14); hemi.intensity = 1.5;
       sets.office.userData.stickyGrp.visible = true;
-      guard.visible = true; guard.position.set(-1.15, 0, 0.65); guard.rotation.y = -0.22;
-      guard.userData.update({ pose: 'sit_mask_coffee' }, t);
-      actors.withered_bonnie.visible = true; actors.withered_bonnie.position.set(1.25, 0, -0.20); actors.withered_bonnie.rotation.y = -0.32;
-      actors.withered_bonnie.userData.update({}, t);
-      actors.balloon_boy.visible = true; actors.balloon_boy.position.set(2.55, 0, 0.55); actors.balloon_boy.rotation.y = -0.32;
-      actors.balloon_boy.userData.update({}, t);
-      applyCamera([-0.25, 1.72, 4.95], [0.35, 1.48, -0.1], 45, false);
+      sets.office.userData.redAlert.intensity = 14;
+      applyCamera([-0.3, 1.80, 4.2], [0.2, 1.62, -2.5], 46, false);
     }
   }
 
-  return { stageScene, stageThumbnail };
+  return { stageScene, stageThumbnailBackdrop };
 }
