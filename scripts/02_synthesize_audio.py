@@ -146,7 +146,19 @@ def align_act_beats_with_whisper(act_wav: Path, beat_texts: list[str], act_dur: 
     if not model:
         return None
     try:
-        segments, _ = model.transcribe(str(act_wav), language="en", word_timestamps=True, vad_filter=False)
+        # Decode WAV directly via scipy -> 16kHz float32 numpy array (bypasses PyAV av.open metadata_errors bug!)
+        sr_in, pcm = wavfile.read(str(act_wav))
+        if pcm.ndim > 1:
+            pcm = pcm.mean(axis=1)
+        if np.issubdtype(pcm.dtype, np.integer):
+            pcm = pcm.astype(np.float32) / float(max(1, np.iinfo(pcm.dtype).max))
+        else:
+            pcm = pcm.astype(np.float32)
+        if sr_in != 16000:
+            from scipy.signal import resample_poly
+            g = math.gcd(sr_in, 16000)
+            pcm = resample_poly(pcm, 16000 // g, sr_in // g).astype(np.float32)
+        segments, _ = model.transcribe(pcm, language="en", word_timestamps=True, vad_filter=False)
         asr_words = []
         for seg in segments:
             for w in (seg.words or []):
