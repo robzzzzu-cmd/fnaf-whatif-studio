@@ -41,7 +41,7 @@ jobs:
           python3 scripts/01_generate_episode.py --dry-run
           python3 scripts/02_synthesize_audio.py --provider synthetic
           python3 scripts/02b_direct_visuals.py --dry-run
-          node scripts/03_render_video.js --mode thumbnails
+          python3 scripts/03b_generate_thumbnails.py --dry-run
           node scripts/03_render_video.js --mode landscape --max-frames 12 --workers 1
           node scripts/03_render_video.js --mode shorts --short-idx 1 --max-frames 12 --workers 1
-          ls -lh output/episode_full.mp4 output/short_01.mp4 output/thumb_01.png output/thumb_02.png output/thumb_03.png
+          ls -lh output/episode_full.mp4 output/short_01.mp4 output/thumb_01.png output/thumb_01.jpg output/thumb_02.png output/thumb_03.png output/thumbnail_prompts.json

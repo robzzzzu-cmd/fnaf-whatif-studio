@@ -151,16 +151,36 @@ def main():
         publish_at=None,
     )
 
-    # Set custom thumbnail (thumb_01.png)
-    thumb1 = OUT_DIR / "thumb_01.png"
-    if thumb1.exists():
+    # Set custom thumbnail (prefer YouTube-safe <2MB JPEG from AI thumbnail generator, else PNG)
+    thumb_jpg = OUT_DIR / "thumb_01.jpg"
+    thumb_png = OUT_DIR / "thumb_01.png"
+    thumb_path = None
+    thumb_mime = "image/jpeg"
+    if thumb_jpg.exists():
+        thumb_path = thumb_jpg
+        thumb_mime = "image/jpeg"
+    elif thumb_png.exists():
+        if thumb_png.stat().st_size > 1_950_000:
+            try:
+                from PIL import Image
+                Image.open(thumb_png).convert("RGB").save(thumb_jpg, format="JPEG", quality=92, optimize=True)
+                thumb_path = thumb_jpg
+                thumb_mime = "image/jpeg"
+            except Exception:
+                thumb_path = thumb_png
+                thumb_mime = "image/png"
+        else:
+            thumb_path = thumb_png
+            thumb_mime = "image/png"
+
+    if thumb_path is not None:
         try:
             from googleapiclient.http import MediaFileUpload
             youtube.thumbnails().set(
                 videoId=full_vid_id,
-                media_body=MediaFileUpload(str(thumb1), mimetype="image/png"),
+                media_body=MediaFileUpload(str(thumb_path), mimetype=thumb_mime),
             ).execute()
-            print(f"[YouTube] Set custom thumbnail {thumb1.name} on {full_vid_id}")
+            print(f"[YouTube] Set custom thumbnail {thumb_path.name} ({thumb_path.stat().st_size // 1024} KB) on {full_vid_id}")
         except Exception as exc:
             print(f"[YouTube] Warning: Could not set custom thumbnail ({exc}). Channel may need phone verification.", file=sys.stderr)
 

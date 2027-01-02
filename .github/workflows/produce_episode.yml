@@ -80,7 +80,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 scripts/02b_direct_visuals.py
 
-      - name: Upload Episode Plan & Mastered Audio
+      - name: Generate 3 Playful TOI x FNAF AI Thumbnails (Gemini Nano Banana 3)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/03b_generate_thumbnails.py --no-coded-fallback
+
+      - name: Upload Episode Plan, Mastered Audio & AI Thumbnails
         uses: actions/upload-artifact@v4
         with:
           name: episode-audio-plan
@@ -89,6 +94,8 @@ jobs:
             output/timeline.json
             output/master_audio.wav
             output/short_*_audio.wav
+            output/thumb_*
+            output/thumbnail_prompts.json
           retention-days: 3
 
   render-shard:
@@ -214,10 +221,17 @@ jobs:
       - name: Concatenate Shards & Mux Master Audio
         run: node scripts/03_render_video.js --mode concat
 
-      - name: Render 3 Custom 16:9 Thumbnails
-        run: node scripts/03_render_video.js --mode thumbnails
+      - name: Verify AI Thumbnails (or Render Fallback if Missing)
+        run: |
+          if [ ! -f output/thumb_01.png ]; then
+            echo "AI thumbnails not present; rendering offline coded fallback thumbnails..."
+            node scripts/03_render_video.js --mode thumbnails
+          else
+            echo "Using AI-generated playful TOI x FNAF thumbnails from Job 1!"
+            ls -lh output/thumb_*
+          fi
 
-      - name: Upload Complete Episode Bundle (Full MP4 + 3 Shorts + 3 Thumbnails)
+      - name: Upload Complete Episode Bundle (Full MP4 + 3 Shorts + 3 AI Thumbnails)
         uses: actions/upload-artifact@v4
         with:
           name: fnaf-episode-bundle
@@ -226,9 +240,8 @@ jobs:
             output/short_01.mp4
             output/short_02.mp4
             output/short_03.mp4
-            output/thumb_01.png
-            output/thumb_02.png
-            output/thumb_03.png
+            output/thumb_*
+            output/thumbnail_prompts.json
             output/timeline.json
             output/episode.json
           retention-days: 14
@@ -245,7 +258,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install YouTube API dependencies
-        run: pip install google-api-python-client google-auth-oauthlib google-auth-httplib2
+        run: pip install google-api-python-client google-auth-oauthlib google-auth-httplib2 Pillow
 
       - name: Download Finished Episode Bundle
         uses: actions/download-artifact@v4

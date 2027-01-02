@@ -5,6 +5,13 @@
     "tts_model": "gemini-3.8-flash-tts",
     "tts_fallback_model": "gemini-3.8-flash-lite-tts",
     "tts_extra_fallbacks": [],
+    "thumbnail_models": [
+      "gemini-nano-banana-3",
+      "gemini-nano-banana-2.1",
+      "gemini-3-pro-image",
+      "gemini-3.1-flash-image",
+      "gemini-2.5-flash-image"
+    ],
     "tts_voice": "Charon",
     "tts_narrator_persona": "Energetic, expressive young storyteller in the style of viral YouTube 'What If' animated channels (like TOI Histoire). Crisp pacing, witty comedic timing, authentic whispers during scary moments, breathless urgency during chases, and warm emotion on twists."
   },
