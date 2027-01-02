@@ -268,5 +268,6 @@ jobs:
           if ! git diff --quiet config/topics.json; then
             git add config/topics.json
             git commit -m "chore: mark episode completed in topics queue [skip ci]"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi

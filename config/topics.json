@@ -40,7 +40,9 @@
       "counter_icon": "calendar",
       "counter_start": 1,
       "premise": "The front doors weld shut on Night 1 and nobody comes to open the pizzeria for 100 days. You turn the security office into a survival base, raid the kitchen for frozen pizza, build noise traps in Kid's Cove, earn a weird truce with The Puppet, and plan a massive Day-100 rooftop escape.",
-      "status": "pending"
+      "status": "completed",
+      "completed_at": "2027-01-02T01:23:41+00:00",
+      "youtube_id": "N9kh-Il9RKc"
     },
     {
       "id": "ep05_animatronics_switched_minds",
