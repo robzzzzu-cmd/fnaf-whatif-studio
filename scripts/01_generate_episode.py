@@ -48,9 +48,10 @@ VALID_ACTIONS = {"lurk", "stalk", "lunge", "frozen", "slumped", "peek_vent", "fr
 VALID_FX = {
     "none", "time_freeze", "speed_lines", "red_alert",
     "flashlight_flicker", "rewind_beat", "six_am_beat", "its_me",
+    "tablet_cam", "watch_insert",
 }
 VALID_BGM = {"suspense", "speedrun", "emotional", "victory", "cliffhanger"}
-VALID_SFX = {"music_box", "rewind", "klaxon", "six_am", "jumpscare", "footsteps", "power_down"}
+VALID_SFX = {"music_box", "rewind", "klaxon", "six_am", "jumpscare", "footsteps", "power_down", "whoosh", "pop", "cam_click"}
 VALID_ICONS = {"heart", "bolt", "clock", "calendar", "coin"}
 
 
@@ -190,10 +191,14 @@ PACING & VISUAL-SYNC RULES (FOLLOW STRICTLY!):
    - If the text mentions repairing/screwdriver/fixing gears -> `hero_pose: "kneel_repair"`, `camera: "kneel_focus"`, `hero_holding: "screwdriver"`.
    - If the text mentions Mangle on the ceiling -> `zone: "ceiling"`, `camera: "ceiling_look_up"`.
    - If the text mentions Golden Freddy slumped in the office -> `zone: "slumped_floor"`, `action: "slumped"`.
+   - If the text mentions checking cameras / security monitor / CAM 11 -> set `fx: "tablet_cam"`, `hero_holding: "tablet"`, `sfx: ["cam_click"]`.
+   - If the text mentions checking your watch / countdown ticking -> set `fx: "watch_insert"`, `hero_holding: "watch"`.
+   - If the story jumps forward in time (e.g., Day 1 -> Day 14 -> Day 50, or Night 1 -> Night 3) -> set `"time_badge": "DAY 14"` (short 2-word pill, ONLY on the first beat of that time jump; omit or null otherwise).
    - If the text mentions losing a life & rewinding -> make a short beat with `fx: "rewind_beat"`.
    - If the text mentions 6:00 AM bells -> make a short beat with `fx: "six_am_beat"`.
    - Only include animatronics that are ACTUALLY present/mentioned in that exact beat!
-5. Write `acting_direction` concisely (3–6 words, e.g. "breathless terrified whisper", "cocky fast comedic brag", "urgent chase hype", "soft emotional wonder") for Gemini 3.8 Flash TTS `speech_metadata.style`. You may use `<short pause>`, `<laugh>`, or `<sigh>` sparingly (at most 1 per 5 beats).
+5. **TOI HISTOIRE VOICE & COMEDY:** Mix snappy 2nd-person micro-actions ("You freeze. Foxy slides past your desk.") with quick, funny spoken quips and visual gags ("Yeah... definitely not in the employee handbook."). Use `sfx: ["pop"]` on punchy comedic gags!
+6. Write `acting_direction` concisely (3–6 words, e.g. "breathless terrified whisper", "cocky fast comedic brag", "urgent chase hype", "soft emotional wonder") for Gemini 3.8 Flash TTS `speech_metadata.style`. You may use `<short pause>`, `<laugh>`, or `<sigh>` sparingly (at most 1 per 5 beats).
 
 STRICT ALLOWED VALUES:
 - `set`: {sorted(VALID_SETS)}
@@ -214,6 +219,7 @@ RETURN STRICT JSON ONLY:
       "camera": "closeup_face",
       "night": "NIGHT 1",
       "clock": "12:05 AM",
+      "time_badge": "DAY 1",
       "counter_start": {topic.get('counter_start', 100)},
       "counter_end": {topic.get('counter_start', 100)},
       "show_counter": true,
@@ -318,6 +324,7 @@ def sanitize_beat(sc: dict, idx: int, default_icon: str, default_counter: int, p
         "camera": cam,
         "night": str(sc.get("night", "NIGHT 1"))[:14],
         "clock": str(sc.get("clock", "12:00 AM"))[:12],
+        "time_badge": (str(sc["time_badge"]).strip()[:18] if sc.get("time_badge") else None),
         "counter_icon": default_icon,
         "counter_start": c0,
         "counter_end": c1,

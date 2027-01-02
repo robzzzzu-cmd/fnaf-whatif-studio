@@ -40,6 +40,38 @@ function addBox(parent, w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0) {
   return mesh;
 }
 
+const _glowCache = {};
+function addFloorGlow(parent, x, z, radius, innerRgba, y = 0.014) {
+  let tex = _glowCache[innerRgba];
+  if (!tex) {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+    const c = cv.getContext('2d');
+    const rg = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+    rg.addColorStop(0, innerRgba);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = rg; c.fillRect(0, 0, 128, 128);
+    tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    _glowCache[innerRgba] = tex;
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(radius * 2, radius * 2),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
 function makeCheckeredTileTex(c1, c2, rx = 8, ry = 8) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
   const c = cv.getContext('2d');
@@ -363,6 +395,12 @@ export function createOfficeSetV3() {
   const coolHall = new THREE.PointLight(0x818cf8, 12, 18); coolHall.position.set(0, 3.6, -7.2); grp.add(coolHall);
   const redAlert = new THREE.PointLight(0xff1e2d, 0, 18); redAlert.position.set(0, 3.8, -0.8); grp.add(redAlert);
 
+  // Soft TOI-style practical light spill pools on floor & desktop!
+  addFloorGlow(grp, -0.45, -1.55, 1.35, 'rgba(255, 206, 102, 0.28)', 1.036);
+  addFloorGlow(grp, -0.60, 0.35, 2.55, 'rgba(255, 210, 125, 0.16)', 0.012);
+  addFloorGlow(grp, -1.35, -0.95, 1.75, 'rgba(56, 189, 248, 0.15)', 0.013);
+  addFloorGlow(grp, 0.0, -7.0, 2.8, 'rgba(129, 140, 248, 0.18)', 0.012);
+
   grp.userData = { fanBlades, stickyGrp, redAlert, warmDesk, chair, updateClock };
   return grp;
 }
@@ -391,6 +429,7 @@ export function createHallwayCorridorSetV3() {
     const fix = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 0.32), new THREE.MeshBasicMaterial({ color: 0xe0e7ff }));
     fix.position.set(0, 4.34, z); grp.add(fix);
     const pl = new THREE.PointLight(0x93c5fd, 12, 12); pl.position.set(0, 3.8, z); grp.add(pl);
+    addFloorGlow(grp, 0, z, 2.25, 'rgba(147, 197, 253, 0.16)', 0.012);
     lamps.push(pl);
   }
 

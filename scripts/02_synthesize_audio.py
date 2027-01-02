@@ -455,7 +455,7 @@ def synthesize_bgm_and_sfx(scenes: list[dict], total_sec: float, sr: int = 48000
     L = np.zeros(n, dtype=np.float32)
     R = np.zeros(n, dtype=np.float32)
 
-    for sc in scenes:
+    for idx, sc in enumerate(scenes):
         i0 = max(0, int(sc["start"] * sr))
         i1 = min(n, int(sc["end"] * sr))
         seg_len = i1 - i0
@@ -520,9 +520,15 @@ def synthesize_bgm_and_sfx(scenes: list[dict], total_sec: float, sr: int = 48000
             sfx_list.append("six_am")
         if sc.get("fx") == "time_freeze" and "power_down" not in sfx_list:
             sfx_list.append("power_down")
+        if sc.get("fx") == "tablet_cam" and "cam_click" not in sfx_list:
+            sfx_list.append("cam_click")
+        if sc.get("fx") == "watch_insert" and "watch_tick" not in sfx_list:
+            sfx_list.append("watch_tick")
+        if idx > 0 and sc.get("set") != scenes[idx - 1].get("set") and "whoosh" not in sfx_list:
+            sfx_list.append("whoosh")
 
         for sfx in sfx_list:
-            pos = int((sc["start"] + 0.08) * sr)
+            pos = int((sc["start"] + 0.06) * sr)
             if sfx == "rewind":
                 dur_s = min(int(1.1 * sr), n - pos)
                 if dur_s > 0:
@@ -541,6 +547,48 @@ def synthesize_bgm_and_sfx(scenes: list[dict], total_sec: float, sr: int = 48000
                     chime = 0.10 * np.sin(2.0 * np.pi * 1318.5 * pt) * np.exp(-pt * 7.0)
                     L[pos : pos + dur_s] += drop + chime
                     R[pos : pos + dur_s] += drop + chime * 0.85
+            elif sfx == "whoosh":
+                # Soft TOI scene-jump air whoosh
+                wdur = min(int(0.26 * sr), n - pos)
+                if wdur > 0:
+                    wt = np.arange(wdur, dtype=np.float32) / sr
+                    rng = np.random.default_rng(100 + idx)
+                    nz = rng.uniform(-1.0, 1.0, wdur).astype(np.float32)
+                    # Simple low-pass smoothing + bell envelope
+                    nz = np.convolve(nz, np.ones(18, dtype=np.float32) / 18.0, mode="same")
+                    env = np.sin(np.pi * wt / (wdur / sr)) ** 1.6
+                    sw = 0.11 * (nz * 0.75 + 0.25 * np.sin(2.0 * np.pi * (220.0 + 360.0 * wt) * wt)) * env
+                    L[pos : pos + wdur] += sw
+                    R[pos : pos + wdur] += sw * 0.92
+            elif sfx == "pop":
+                # Playful TOI cartoon pop on comedic reveals/gags
+                pdur = min(int(0.11 * sr), n - pos)
+                if pdur > 0:
+                    pt = np.arange(pdur, dtype=np.float32) / sr
+                    pop = 0.16 * np.sin(2.0 * np.pi * (320.0 + 980.0 * pt) * pt) * np.exp(-pt * 28.0)
+                    L[pos : pos + pdur] += pop
+                    R[pos : pos + pdur] += pop
+            elif sfx == "cam_click":
+                # Crisp mechanical camera/monitor shutter click
+                cdur = min(int(0.16 * sr), n - pos)
+                if cdur > 0:
+                    ct = np.arange(cdur, dtype=np.float32) / sr
+                    rng = np.random.default_rng(77)
+                    snap = 0.14 * rng.uniform(-1.0, 1.0, cdur).astype(np.float32) * np.exp(-ct * 48.0)
+                    beep = 0.08 * np.sin(2.0 * np.pi * 1760.0 * ct) * np.exp(-ct * 24.0)
+                    L[pos : pos + cdur] += snap + beep
+                    R[pos : pos + cdur] += snap + beep
+            elif sfx == "watch_tick":
+                # Crisp TOI stopwatch double-tick
+                for ti in range(4):
+                    tpos = pos + int(ti * 0.35 * sr)
+                    tdur = min(int(0.04 * sr), n - tpos)
+                    if tdur > 0:
+                        tt = np.arange(tdur, dtype=np.float32) / sr
+                        f_t = 2200.0 if ti % 2 == 0 else 1750.0
+                        tk = 0.12 * np.sin(2.0 * np.pi * f_t * tt) * np.exp(-tt * 75.0)
+                        L[tpos : tpos + tdur] += tk
+                        R[tpos : tpos + tdur] += tk
             elif sfx == "six_am":
                 chime_notes = [523.25, 659.25, 587.33, 392.0]
                 for ci, f0 in enumerate(chime_notes):

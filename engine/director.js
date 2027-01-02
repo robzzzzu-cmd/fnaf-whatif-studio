@@ -131,6 +131,11 @@ export function createDirector(ctx) {
       timeFreeze: isFrozen ? { p } : null,
       speedLines: fx === 'speed_lines' || sc.hero_pose === 'sprint_profile',
       redAlert: !!sc.red_alert || fx === 'red_alert',
+      tabletCam: null,
+      watchInsert: null,
+      hudCounter: null,
+      timeBadge: sc.time_badge || null,
+      indoorDust: true,
     };
 
     // Dedicated crisp VHS Rewind beat
@@ -151,6 +156,7 @@ export function createDirector(ctx) {
     }
 
     const setName = showSet(sc.set || 'office');
+    cue.indoorDust = setName !== 'sunrise_exit' && setName !== 'bus_stop';
     const guard = actors.guard;
     guard.visible = true;
     const e = easeInOutSine(p);
@@ -290,7 +296,7 @@ export function createDirector(ctx) {
       flCone.position.set(gx + dx, dy, gz + 0.08);
     }
 
-    // 4. Place Animatronics into strictly collision-free zones!
+    // 4. Place Animatronics into strictly collision-free zones + ground shadow projection!
     let primaryAnimPos = null;
     for (const item of animItems) {
       const a = actors[item.name];
@@ -298,8 +304,19 @@ export function createDirector(ctx) {
       a.visible = true;
       const aFrozen = isFrozen || item.action === 'frozen';
       const [ax, ay, az, ar] = resolveAnimZone(setName, item.zone, item.name, item.idx, e, aFrozen);
-      a.position.set(ax, item.name === 'puppet' ? Math.max(0.35, ay) : ay, az);
+      const finalY = item.name === 'puppet' ? Math.max(0.35, ay) : ay;
+      a.position.set(ax, finalY, az);
       a.rotation.y = ar;
+      if (a.userData.groundShadow) {
+        if (finalY > 1.8) {
+          a.userData.groundShadow.visible = false;
+        } else {
+          a.userData.groundShadow.visible = true;
+          a.userData.groundShadow.position.y = 0.018 - finalY;
+          const scSh = Math.max(0.55, 1.0 - finalY * 0.45);
+          a.userData.groundShadow.scale.set(scSh, scSh, 1);
+        }
+      }
       a.userData.update({
         action: aFrozen ? 'frozen' : item.action,
         angry: item.action === 'lunge' || cue.redAlert,
@@ -307,53 +324,127 @@ export function createDirector(ctx) {
         frozen: aFrozen,
         frozenT: 0.75 + item.idx * 0.4,
       }, t);
-      if (!primaryAnimPos) primaryAnimPos = [ax, ay + 1.55, az];
+      if (!primaryAnimPos) primaryAnimPos = [ax, finalY + 1.55, az];
     }
 
-    // 5. Smooth Eased 12-Preset Camera Choreography + Subtle Reaction Shake!
+    // 5. True TOI-Histoire ~2.0-2.5s Multi-Shot Micro-Cuts + Smooth Eased Camera Choreography!
+    const dur = Math.max(0.5, sc.duration || 4.0);
+    const beatSeed = parseInt(String(sc.id || '0').replace(/\D/g, ''), 10) || 0;
+    let activeCam = camMode;
+    let subP = p;
+    let subIdx = 0;
+
+    // Automatically split any beat >= 3.4s into 2-3 snappy TOI camera cuts (Shot -> Reaction/Insert -> Payoff!)
+    const allowMicroCuts = setName !== 'sunrise_exit' && setName !== 'bus_stop' && setName !== 'vent_shaft' && fx !== 'watch_insert';
+    if (allowMicroCuts && dur >= 5.6) {
+      if (p < 0.36) { subIdx = 0; subP = p / 0.36; }
+      else if (p < 0.68) { subIdx = 1; subP = (p - 0.36) / 0.32; }
+      else { subIdx = 2; subP = (p - 0.68) / 0.32; }
+    } else if (allowMicroCuts && dur >= 3.4) {
+      if (p < 0.52) { subIdx = 0; subP = p / 0.52; }
+      else { subIdx = 1; subP = (p - 0.52) / 0.48; }
+    }
+
+    if (subIdx === 1) {
+      // Snappy TOI reaction / shot-reverse-shot cut!
+      if (camMode === 'closeup_face') {
+        activeCam = primaryAnimPos ? 'closeup_monster' : 'two_shot_standoff';
+      } else if (camMode === 'closeup_monster') {
+        activeCam = 'closeup_face';
+      } else if (camMode === 'side_sprint') {
+        activeCam = primaryAnimPos ? 'low_monster' : 'dutch_panic';
+      } else if (camMode === 'vent_peek') {
+        activeCam = 'closeup_face';
+      } else {
+        const monsterLunge = animItems.some((a) => a.action === 'lunge' || a.action === 'stalk');
+        if (primaryAnimPos && (monsterLunge || beatSeed % 2 === 1)) {
+          activeCam = 'closeup_monster';
+        } else {
+          activeCam = 'closeup_face';
+        }
+      }
+    } else if (subIdx === 2) {
+      // Punchy payoff / wide standoff cut!
+      activeCam = (heroPose === 'panic_dodge' || cue.redAlert) ? 'dutch_panic' : (primaryAnimPos ? 'two_shot_standoff' : 'over_shoulder');
+    }
+
+    // Diegetic TOI Insert Shots (Security Tablet POV & Ticking Watch Close-Up!)
+    if (fx === 'tablet_cam' || (heroHolding === 'tablet' && subIdx === 1 && primaryAnimPos)) {
+      const camLabels = {
+        office: 'CAM 01 - OFFICE HALL',
+        hallway_corridor: 'CAM 07 - MAIN HALL',
+        dining: 'CAM 04 - DINING AREA',
+        parts_service: 'CAM 08 - PARTS & SERVICE',
+        prize_corner: 'CAM 11 - PRIZE CORNER',
+        vent_shaft: 'CAM 05 - AIR VENT',
+      };
+      cue.tabletCam = { label: camLabels[setName] || 'CAM 11 - LIVE FEED', p: subP };
+      if (primaryAnimPos) activeCam = 'closeup_monster';
+    }
+    if (fx === 'watch_insert' || (isFrozen && heroHolding === 'watch' && subIdx === 1)) {
+      const rem = Math.max(0, 5.0 - subP * 5.0);
+      cue.watchInsert = {
+        label: isFrozen ? `${rem.toFixed(1)}s` : (sc.clock || '12:04 AM'),
+        sub: isFrozen ? 'TIME FROZEN' : (sc.night || 'NIGHT 1'),
+        p: subP,
+        isFrozen,
+      };
+    }
+
+    const subE = easeInOutSine(subP);
+    const subPop = easeOutCubic(subP);
     const shake = (cue.redAlert || heroPose === 'panic_dodge' || animItems.some((a) => a.action === 'lunge' && !isFrozen)) ? 0.032 : 0;
 
-    if (camMode === 'side_sprint') {
+    if (activeCam === 'side_sprint') {
       applyCamera([gx + 0.85, 1.72, isVertical ? 6.2 : 5.35], [gx + 0.75, 1.32, -0.6], 45, isVertical, 0, shake, t);
-    } else if (camMode === 'closeup_face') {
-      applyCamera([lerp(gx - 0.55, gx + 0.45, ePop), 1.92, gz + 2.05], [gx, 1.82, gz], 38, isVertical, 0, shake * 0.6, t);
-    } else if (camMode === 'closeup_monster' && primaryAnimPos) {
-      applyCamera([lerp(primaryAnimPos[0] - 0.6, primaryAnimPos[0] + 0.4, ePop), primaryAnimPos[1] + 0.15, primaryAnimPos[2] + 2.55], primaryAnimPos, 40, isVertical, -0.04, shake, t);
-    } else if (camMode === 'vent_peek') {
+    } else if (activeCam === 'closeup_face') {
+      applyCamera([lerp(gx - 0.45, gx + 0.35, subPop), 1.90, lerp(gz + 2.25, gz + 1.95, subPop)], [gx, 1.80, gz], 38, isVertical, 0, shake * 0.6, t);
+    } else if (activeCam === 'closeup_monster' && primaryAnimPos) {
+      applyCamera([lerp(primaryAnimPos[0] - 0.55, primaryAnimPos[0] + 0.38, subPop), primaryAnimPos[1] + 0.12, lerp(primaryAnimPos[2] + 2.85, primaryAnimPos[2] + 2.38, subPop)], primaryAnimPos, 40, isVertical, -0.04, shake, t);
+    } else if (activeCam === 'vent_peek') {
       const side = animItems[0]?.zone === 'right_vent' ? 1 : -1;
-      applyCamera([side * 1.45, 1.35, lerp(-0.2, -0.65, ePop)], [side * 3.05, 1.10, -2.85], 42, isVertical, side * 0.04, shake, t);
-    } else if (camMode === 'ceiling_look_up') {
+      applyCamera([side * 1.45, 1.35, lerp(-0.2, -0.65, subPop)], [side * 3.05, 1.10, -2.85], 42, isVertical, side * 0.04, shake, t);
+    } else if (activeCam === 'ceiling_look_up') {
       applyCamera([gx - 0.4, 1.30, gz + 2.6], [0.35, 2.35, -0.25], 46, isVertical, 0, shake, t);
-    } else if (camMode === 'dutch_panic') {
-      applyCamera([lerp(-1.55, -0.85, ePop), 1.55, lerp(4.1, 3.35, ePop)], [0.25, 1.48, -0.35], 44, isVertical, 0.11, Math.max(0.03, shake), t);
-    } else if (camMode === 'kneel_focus') {
-      applyCamera([lerp(gx - 0.7, gx + 0.8, e), 1.72, lerp(gz + 3.6, gz + 3.1, e)], [gx + 1.15, 1.35, gz - 0.75], 43, isVertical, 0, 0, t);
-    } else if (camMode === 'busstop_reveal' || setName === 'bus_stop') {
-      applyCamera([lerp(-1.75, -0.45, e), 1.74, lerp(4.3, 3.25, e)], [0.45, 1.58, -2.55], 44, isVertical, 0, 0, t);
-    } else if (camMode === 'two_shot_standoff') {
-      applyCamera([lerp(-0.45, 0.35, e), 1.66, lerp(4.45, 3.85, e)], [0.25, 1.45, 0.0], 43, isVertical, 0, shake, t);
-    } else if (camMode === 'over_shoulder') {
-      applyCamera([lerp(gx - 1.35, gx - 0.85, e), 1.72, lerp(gz + 2.85, gz + 2.35, e)], [0.35, 1.42, -1.15], 43, isVertical, 0, shake * 0.7, t);
-    } else if (camMode === 'low_monster') {
-      applyCamera([lerp(-1.75, -0.85, e), 1.28, lerp(4.15, 3.55, e)], [0.35, 1.60, -0.75], 46, isVertical, -0.05, shake, t);
+    } else if (activeCam === 'dutch_panic') {
+      applyCamera([lerp(-1.55, -0.85, subPop), 1.55, lerp(4.1, 3.35, subPop)], [0.25, 1.48, -0.35], 44, isVertical, 0.11, Math.max(0.03, shake), t);
+    } else if (activeCam === 'kneel_focus') {
+      applyCamera([lerp(gx - 0.7, gx + 0.8, subE), 1.72, lerp(gz + 3.6, gz + 3.1, subE)], [gx + 1.15, 1.35, gz - 0.75], 43, isVertical, 0, 0, t);
+    } else if (activeCam === 'busstop_reveal' || setName === 'bus_stop') {
+      applyCamera([lerp(-1.75, -0.45, subE), 1.74, lerp(4.3, 3.25, subE)], [0.45, 1.58, -2.55], 44, isVertical, 0, 0, t);
+    } else if (activeCam === 'two_shot_standoff') {
+      applyCamera([lerp(-0.45, 0.35, subE), 1.66, lerp(4.45, 3.85, subE)], [0.25, 1.45, 0.0], 43, isVertical, 0, shake, t);
+    } else if (activeCam === 'over_shoulder') {
+      applyCamera([lerp(gx - 1.35, gx - 0.85, subE), 1.72, lerp(gz + 2.85, gz + 2.35, subE)], [0.35, 1.42, -1.15], 43, isVertical, 0, shake * 0.7, t);
+    } else if (activeCam === 'low_monster') {
+      applyCamera([lerp(-1.75, -0.85, subE), 1.28, lerp(4.15, 3.55, subE)], [0.35, 1.60, -0.75], 46, isVertical, -0.05, shake, t);
     } else if (setName === 'vent_shaft') {
-      applyCamera([0.0, 1.38, lerp(3.4, 2.5, e)], [0.0, 1.25, -2.6], 50, isVertical, 0, shake, t);
+      applyCamera([0.0, 1.38, lerp(3.4, 2.5, subE)], [0.0, 1.25, -2.6], 50, isVertical, 0, shake, t);
     } else if (setName === 'sunrise_exit') {
-      applyCamera([lerp(1.8, -1.2, e), 1.65, lerp(4.5, 1.9, e)], [0, 1.45, -4.5], 46, isVertical, 0, 0, t);
+      applyCamera([lerp(1.8, -1.2, subE), 1.65, lerp(4.5, 1.9, subE)], [0, 1.45, -4.5], 46, isVertical, 0, 0, t);
     } else {
-      applyCamera([lerp(-1.95, -0.95, e), 1.78, lerp(4.55, 4.05, e)], [0.20, 1.44, -0.75], 44, isVertical, 0, shake * 0.5, t);
+      applyCamera([lerp(-1.95, -0.95, subE), 1.78, lerp(4.55, 4.05, subE)], [0.20, 1.44, -0.75], 44, isVertical, 0, shake * 0.5, t);
     }
 
-    // 6. Floating Story Counter Badge (cleanly above guard's head)
+    // 6. Story Counter Badge — 3D floating above guard on wide shots, crisp TOI top-left HUD pill on tight shots!
     const cStart = sc.counter_start ?? sc.counter_value ?? 100;
     const cEnd = sc.counter_end ?? cStart;
     const curVal = Math.abs(cEnd - cStart) > 2
       ? Math.round(lerp(cStart, cEnd, smoothstep(0.08, 0.92, p)))
       : (p > 0.65 ? cEnd : cStart);
     const danger = (sc.counter_icon === 'heart' || !sc.counter_icon) && curVal <= 5;
-    counterBadge.visible = sc.show_counter !== false;
-    counterBadge.position.set(gx, gy + (heroPose === 'kneel_repair' ? 2.26 : 2.56), gz);
-    counterBadge.userData.setValue(curVal, sc.counter_icon || 'heart', t, danger);
+    const showCounter = sc.show_counter !== false;
+    const tightShot = activeCam === 'closeup_face' || activeCam === 'closeup_monster' || activeCam === 'low_monster' || activeCam === 'vent_peek' || activeCam === 'dutch_panic' || !!cue.tabletCam;
+    if (showCounter && !tightShot) {
+      counterBadge.visible = true;
+      counterBadge.position.set(gx, gy + (heroPose === 'kneel_repair' ? 2.26 : 2.56), gz);
+      counterBadge.userData.setValue(curVal, sc.counter_icon || 'heart', t, danger);
+    } else {
+      counterBadge.visible = false;
+      if (showCounter) {
+        cue.hudCounter = { val: curVal, icon: sc.counter_icon || 'heart', danger };
+      }
+    }
 
     return cue;
   }

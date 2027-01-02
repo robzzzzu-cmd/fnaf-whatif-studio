@@ -53,13 +53,22 @@ function drawThumbHand(c, x, y, sc = 1, rot = 0, grip = false) {
     c.strokeStyle = INK; c.lineWidth = 6;
     c.beginPath(); c.moveTo(-6, -18); c.lineTo(-6, 18); c.moveTo(10, -18); c.lineTo(10, 18); c.stroke();
   } else {
-    c.beginPath(); c.arc(0, 0, 22, 0, Math.PI * 2); sf(c, '#ffffff', 9);
-    const fingers = [[-20, -10, -34, -22], [-12, 12, -22, 34], [0, 16, -2, 40], [13, 14, 18, 36], [20, 5, 32, 18]];
-    for (const [x0, y0, x1, y1] of fingers) {
-      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1);
-      c.strokeStyle = INK; c.lineWidth = 14; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.stroke();
+    c.beginPath(); c.arc(0, 3, 21, 0, Math.PI * 2); sf(c, '#ffffff', 9);
+    const fingers = [
+      [-19, -4, 9, 14, -0.55],
+      [-9, -20, 8.5, 15, -0.18],
+      [5, -22, 8.5, 16, 0.08],
+      [18, -14, 8, 14, 0.38],
+    ];
+    for (const [fx, fy, rx, ry, ang] of fingers) {
+      c.save(); c.translate(fx, fy); c.rotate(ang);
+      c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      sf(c, '#ffffff', 8.5);
+      c.restore();
     }
+    c.beginPath(); c.arc(0, 4, 19, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.fillStyle = 'rgba(155, 152, 224, 0.28)';
+    c.beginPath(); c.arc(4, 9, 13, 0, Math.PI * 2); c.fill();
   }
   c.restore();
 }

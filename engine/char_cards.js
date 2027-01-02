@@ -27,22 +27,35 @@ function drawToiHand(c, x, y, sc = 1, rot = 0, grip = false) {
   c.translate(x, y);
   c.rotate(rot);
   c.scale(sc, sc);
-  c.beginPath();
   if (grip) {
-    c.roundRect(-18, -16, 36, 32, 12);
+    c.beginPath(); c.roundRect(-18, -16, 36, 32, 13);
     sf(c, '#ffffff', 7.5);
+    c.fillStyle = 'rgba(155, 152, 224, 0.28)';
+    c.beginPath(); c.roundRect(-14, 2, 28, 12, 6); c.fill();
     c.strokeStyle = INK; c.lineWidth = 4.5;
-    c.beginPath(); c.moveTo(-4, -14); c.lineTo(-4, 14); c.stroke();
-    c.beginPath(); c.moveTo(8, -14); c.lineTo(8, 14); c.stroke();
+    c.beginPath(); c.moveTo(-4, -13); c.lineTo(-4, 13); c.stroke();
+    c.beginPath(); c.moveTo(8, -13); c.lineTo(8, 13); c.stroke();
   } else {
-    c.arc(0, 0, 17, 0, Math.PI * 2);
-    sf(c, '#ffffff', 7.5);
-    const fingers = [[-16, -8, -26, -16], [-10, 10, -18, 26], [0, 14, -2, 31], [10, 12, 14, 28], [16, 4, 24, 14]];
-    for (const [x0, y0, x1, y1] of fingers) {
-      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1);
-      c.strokeStyle = INK; c.lineWidth = 11; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#ffffff'; c.lineWidth = 4.5; c.stroke();
+    // Plump, rounded TOI-Histoire cartoon mitten/4-finger gloved hand (zero spiky sticks!)
+    c.beginPath();
+    c.arc(0, 2, 16, 0, Math.PI * 2);
+    sf(c, '#ffffff', 7);
+    const fingers = [
+      [-15, -3, 7, 11, -0.55],
+      [-7, -15, 6.5, 12, -0.18],
+      [4, -17, 6.5, 12.5, 0.08],
+      [14, -11, 6, 11, 0.38],
+    ];
+    for (const [fx, fy, rx, ry, ang] of fingers) {
+      c.save(); c.translate(fx, fy); c.rotate(ang);
+      c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      sf(c, '#ffffff', 6.5);
+      c.restore();
     }
+    // Smooth palm fill + subtle cool lavender cel shade
+    c.beginPath(); c.arc(0, 3, 14.5, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.fillStyle = 'rgba(155, 152, 224, 0.26)';
+    c.beginPath(); c.arc(3, 7, 10, 0, Math.PI * 2); c.fill();
   }
   c.restore();
 }
@@ -81,6 +94,22 @@ function drawIceOverlay(c, w = 512, h = 768) {
   c.restore();
 }
 
+let _sharedShadowTex = null;
+function getSoftShadowTexture() {
+  if (_sharedShadowTex) return _sharedShadowTex;
+  const scv = document.createElement('canvas');
+  scv.width = 128; scv.height = 128;
+  const sctx = scv.getContext('2d');
+  const rg = sctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  rg.addColorStop(0, 'rgba(14, 8, 34, 0.56)');
+  rg.addColorStop(0.55, 'rgba(14, 8, 34, 0.26)');
+  rg.addColorStop(1, 'rgba(14, 8, 34, 0.0)');
+  sctx.fillStyle = rg;
+  sctx.fillRect(0, 0, 128, 128);
+  _sharedShadowTex = new THREE.CanvasTexture(scv);
+  return _sharedShadowTex;
+}
+
 export function createCharacterCard(widthWorld, heightWorld, drawFn) {
   const cv = document.createElement('canvas');
   cv.width = 512;
@@ -111,6 +140,21 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
     alphaTest: 0.45,
   });
 
+  // Soft TOI-style ground contact shadow oval beneath every character!
+  const shMat = new THREE.MeshBasicMaterial({
+    map: getSoftShadowTexture(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const shMesh = new THREE.Mesh(new THREE.PlaneGeometry(widthWorld * 0.88, widthWorld * 0.52), shMat);
+  shMesh.rotation.x = -Math.PI / 2;
+  shMesh.position.y = 0.018;
+  mesh.add(shMesh);
+  mesh.userData.groundShadow = shMesh;
+
   mesh.userData.update = function (state, t) {
     ctx.clearRect(0, 0, 512, 768);
     const st = state || {};
@@ -125,102 +169,136 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
 }
 
 // ============================================================================
-// 1. NIGHT GUARD HERO ("YOU") — 10 Smooth Animated Poses + 7 Moods + 7 Props
+// 1. NIGHT GUARD HERO ("YOU") — True TOI Cel-Shaded Head, Glossy Eyes & 10 Poses
 // ============================================================================
+function drawToiGlossyEye(c, x, y, rx, ry, halfLid = false, blink = false) {
+  if (blink) {
+    c.strokeStyle = INK; c.lineWidth = 7.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x - rx, y + 2); c.quadraticCurveTo(x, y + 6, x + rx, y + 2); c.stroke();
+    return;
+  }
+  c.save();
+  if (halfLid) {
+    c.beginPath();
+    c.rect(x - rx - 4, y - 2, rx * 2 + 8, ry + 12);
+    c.clip();
+  }
+  // Signature TOI deep dark-indigo oval eye with subtle violet iris glow + glossy catchlight!
+  c.fillStyle = '#1f1047';
+  c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#4c2a85';
+  c.beginPath(); c.ellipse(x, y + ry * 0.34, rx * 0.68, ry * 0.42, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#ffffff';
+  c.beginPath(); c.arc(x - rx * 0.25, y - (halfLid ? -4 : ry * 0.28), Math.max(3.6, rx * 0.26), 0, Math.PI * 2); c.fill();
+  c.restore();
+  if (halfLid) {
+    c.strokeStyle = INK; c.lineWidth = 6.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x - rx - 3, y - 2); c.lineTo(x + rx + 3, y - 2); c.stroke();
+  }
+}
+
 function drawGuardHeadFront(c, mood, t, speaking = false, lookX = 0) {
   const talkOpen = speaking ? (0.35 + 0.65 * Math.abs(Math.sin(t * 15.5))) : 0;
-  // Crisp white TOI cartoon head with cel-shading crescent
+  // Smooth 3/4 face tracking across spherical head (authentic TOI dialogue feel!)
+  const fx = Math.max(-14, Math.min(14, lookX * 14));
+
+  // Crisp white TOI cartoon head with soft cool-lavender cel-shading crescent
   c.beginPath(); c.arc(0, 0, 78, 0, Math.PI * 2); sf(c, '#ffffff', 10);
   c.save();
   c.beginPath(); c.arc(0, 0, 73, 0, Math.PI * 2); c.clip();
-  c.fillStyle = 'rgba(155, 152, 224, 0.28)';
-  c.beginPath(); c.arc(34, 16, 62, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(155, 152, 224, 0.30)';
+  c.beginPath(); c.arc(36 - fx * 0.4, 22, 66, 0, Math.PI * 2); c.fill();
+  // Warm subtle TOI rose cheek blush on expressive moods
+  if (mood === 'happy' || mood === 'cool' || mood === 'nervous' || mood === 'shocked') {
+    c.fillStyle = 'rgba(244, 114, 182, 0.22)';
+    c.beginPath(); c.ellipse(-36 + fx, 16, 16, 9, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(38 + fx, 16, 16, 9, 0, 0, Math.PI * 2); c.fill();
+  }
   c.restore();
 
   const blink = (Math.sin(t * 1.55) > 0.968) && mood !== 'panic' && mood !== 'shocked';
-  const gx = Math.max(-7, Math.min(7, lookX * 7));
+  const lx = -25 + fx;
+  const rx = 27 + fx;
 
   if (mood === 'panic' || mood === 'shocked') {
-    for (const ex of [-26, 28]) {
-      c.beginPath(); c.ellipse(ex, -6, 21, 25, 0, 0, Math.PI * 2); sf(c, '#ffffff', 7);
+    for (const ex of [lx, rx]) {
+      c.beginPath(); c.ellipse(ex, -4, 19, 24, 0, 0, Math.PI * 2); sf(c, '#ffffff', 7);
       const jit = mood === 'panic' ? Math.sin(t * 36) * 2.2 : 0;
-      c.fillStyle = INK; c.beginPath(); c.arc(ex + gx * 0.6 + jit, -6, 6.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = INK; c.beginPath(); c.arc(ex + jit, -4, 6.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + jit - 2, -6, 2.2, 0, Math.PI * 2); c.fill();
     }
     c.strokeStyle = INK; c.lineWidth = 8.5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-48, -40); c.lineTo(-10, -28); c.stroke();
-    c.beginPath(); c.moveTo(12, -28); c.lineTo(50, -40); c.stroke();
-    const mh = mood === 'shocked' ? 24 : (19 + talkOpen * 8);
-    c.beginPath(); c.ellipse(2, 34, 18, mh, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 7);
-    c.fillStyle = '#fb7185'; c.beginPath(); c.ellipse(2, 44, 10, 6, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.moveTo(lx - 20, -39); c.lineTo(lx + 15, -28); c.stroke();
+    c.beginPath(); c.moveTo(rx - 15, -28); c.lineTo(rx + 20, -39); c.stroke();
+    const mh = mood === 'shocked' ? 23 : (18 + talkOpen * 8);
+    c.save();
+    c.beginPath(); c.ellipse(fx + 1, 34, 18, mh, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 7);
+    c.clip();
+    c.fillStyle = '#ffffff'; c.fillRect(fx - 16, 34 - mh, 34, 8);
+    c.fillStyle = '#fb7185'; c.beginPath(); c.ellipse(fx + 1, 34 + mh * 0.55, 11, 7, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
     // Animated flying sweat drop
     const swY = ((t * 48) % 24);
-    c.beginPath(); c.moveTo(-63, -28 + swY * 0.3);
-    c.quadraticCurveTo(-78, -2 + swY * 0.3, -63, 10 + swY * 0.3);
-    c.quadraticCurveTo(-48, -2 + swY * 0.3, -63, -28 + swY * 0.3);
+    c.beginPath(); c.moveTo(-63, -24 + swY * 0.3);
+    c.quadraticCurveTo(-76, -2 + swY * 0.3, -63, 10 + swY * 0.3);
+    c.quadraticCurveTo(-50, -2 + swY * 0.3, -63, -24 + swY * 0.3);
     sf(c, '#38bdf8', 5);
   } else if (mood === 'nervous') {
-    for (const ex of [-26, 28]) {
-      c.beginPath(); c.ellipse(ex, -5, 16, blink ? 3 : 18, 0, 0, Math.PI * 2); sf(c, '#ffffff', 6.5);
-      if (!blink) { c.fillStyle = INK; c.beginPath(); c.arc(ex + gx, -4, 6.5, 0, Math.PI * 2); c.fill(); }
-    }
+    for (const ex of [lx, rx]) drawToiGlossyEye(c, ex, -3, 13.5, 18.5, false, blink);
     c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-46, -24); c.lineTo(-12, -34); c.stroke();
-    c.beginPath(); c.moveTo(14, -34); c.lineTo(48, -24); c.stroke();
-    // Wavy nervous mouth
-    c.beginPath(); c.moveTo(-22, 32); c.quadraticCurveTo(-10, 24, 0, 32); c.quadraticCurveTo(10, 40, 22, 30);
-    c.strokeStyle = INK; c.lineWidth = 7; c.stroke();
+    c.beginPath(); c.moveTo(lx - 18, -24); c.lineTo(lx + 14, -34); c.stroke();
+    c.beginPath(); c.moveTo(rx - 14, -34); c.lineTo(rx + 18, -24); c.stroke();
+    if (talkOpen > 0.25) {
+      c.beginPath(); c.ellipse(fx + 1, 33, 12, 5 + talkOpen * 7, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
+    } else {
+      c.beginPath(); c.moveTo(fx - 18, 32); c.quadraticCurveTo(fx - 8, 25, fx + 1, 32); c.quadraticCurveTo(fx + 10, 39, fx + 20, 30);
+      c.strokeStyle = INK; c.lineWidth = 7; c.stroke();
+    }
     c.beginPath(); c.moveTo(64, -22); c.quadraticCurveTo(76, 0, 64, 10); c.quadraticCurveTo(52, 0, 64, -22); sf(c, '#38bdf8', 4.5);
   } else if (mood === 'determined') {
-    for (const ex of [-26, 28]) {
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ex + gx * 0.5, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
-      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + gx * 0.5 + 4, -8, 4.2, 0, Math.PI * 2); c.fill(); }
-    }
+    for (const ex of [lx, rx]) drawToiGlossyEye(c, ex, -2, 13.5, 18, false, blink);
     c.strokeStyle = INK; c.lineWidth = 8.5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-48, -34); c.lineTo(-10, -20); c.stroke();
-    c.beginPath(); c.moveTo(12, -20); c.lineTo(50, -34); c.stroke();
+    c.beginPath(); c.moveTo(lx - 20, -34); c.lineTo(lx + 16, -21); c.stroke();
+    c.beginPath(); c.moveTo(rx - 16, -21); c.lineTo(rx + 20, -34); c.stroke();
     if (talkOpen > 0.2) {
-      c.beginPath(); c.ellipse(2, 32, 16, 6 + talkOpen * 8, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
+      c.beginPath(); c.ellipse(fx + 1, 32, 15, 6 + talkOpen * 8, 0, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
     } else {
-      c.lineWidth = 7.5; c.beginPath(); c.moveTo(-18, 30); c.lineTo(22, 27); c.stroke();
+      c.lineWidth = 7.5; c.beginPath(); c.moveTo(fx - 17, 30); c.lineTo(fx + 21, 27); c.stroke();
     }
   } else if (mood === 'happy') {
-    for (const ex of [-26, 28]) {
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ex + gx * 0.4, -4, 13, blink ? 3 : 15, 0, 0, Math.PI * 2); c.fill();
-      if (!blink) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + gx * 0.4 + 4, -8, 4.2, 0, Math.PI * 2); c.fill(); }
-    }
+    for (const ex of [lx, rx]) drawToiGlossyEye(c, ex, -3, 14.5, 19.5, false, blink);
     c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-44, -28); c.lineTo(-12, -31); c.stroke();
-    c.beginPath(); c.moveTo(14, -31); c.lineTo(46, -28); c.stroke();
-    c.beginPath(); c.arc(2, 18, 25, 0.10, Math.PI - 0.10); c.closePath(); sf(c, '#ffffff', 6.5);
+    c.beginPath(); c.moveTo(lx - 18, -30); c.quadraticCurveTo(lx, -37, lx + 16, -30); c.stroke();
+    c.beginPath(); c.moveTo(rx - 16, -30); c.quadraticCurveTo(rx, -37, rx + 18, -30); c.stroke();
+    c.beginPath(); c.arc(fx + 1, 18, 22, 0.10, Math.PI - 0.10); c.closePath(); sf(c, '#4c0d19', 6.5);
+    c.fillStyle = '#fb7185'; c.beginPath(); c.ellipse(fx + 1, 34, 12, 6, 0, 0, Math.PI * 2); c.fill();
   } else {
-    // 'cool' or 'smug' (signature TOI Histoire half-lidded eyes!)
-    for (const ex of [-26, 28]) {
-      c.fillStyle = INK;
-      if (blink) { c.fillRect(ex - 14, -5, 28, 5); }
-      else {
-        c.beginPath(); c.arc(ex + gx * 0.4, -4, 14, 0, Math.PI); c.closePath(); c.fill();
-        c.strokeStyle = INK; c.lineWidth = 6.5; c.beginPath(); c.moveTo(ex - 17, -4); c.lineTo(ex + 17, -4); c.stroke();
-      }
-    }
+    // 'cool' or 'smug' (signature TOI Histoire glossy half-lidded indigo eyes!)
+    for (const ex of [lx, rx]) drawToiGlossyEye(c, ex, -3, 14, 18, true, blink);
     c.strokeStyle = INK; c.lineWidth = 8; c.lineCap = 'round';
     if (mood === 'smug') {
-      c.beginPath(); c.moveTo(-46, -24); c.lineTo(-12, -20); c.stroke();
-      c.beginPath(); c.moveTo(12, -28); c.quadraticCurveTo(32, -40, 50, -26); c.stroke();
+      c.beginPath(); c.moveTo(lx - 18, -24); c.lineTo(lx + 15, -20); c.stroke();
+      c.beginPath(); c.moveTo(rx - 14, -27); c.quadraticCurveTo(rx + 4, -39, rx + 21, -26); c.stroke();
     } else {
-      c.beginPath(); c.moveTo(-44, -26); c.lineTo(-12, -24); c.stroke();
-      c.beginPath(); c.moveTo(14, -28); c.quadraticCurveTo(30, -34, 48, -24); c.stroke();
+      c.beginPath(); c.moveTo(lx - 18, -26); c.lineTo(lx + 14, -25); c.stroke();
+      c.beginPath(); c.moveTo(rx - 14, -26); c.quadraticCurveTo(rx + 2, -33, rx + 19, -24); c.stroke();
     }
     if (talkOpen > 0.25) {
-      c.beginPath(); c.ellipse(4, 30, 15, 5 + talkOpen * 8, -0.08, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
+      c.beginPath(); c.ellipse(fx + 3, 30, 14, 5 + talkOpen * 8, -0.06, 0, Math.PI * 2); sf(c, '#4c0d19', 6.5);
     } else {
-      c.beginPath(); c.moveTo(-14, 30); c.quadraticCurveTo(10, 38, 28, 21); c.stroke();
+      c.beginPath(); c.moveTo(fx - 13, 29); c.quadraticCurveTo(fx + 9, 37, fx + 26, 21); c.stroke();
     }
   }
 
-  // Iconic Security Guard Cap (slightly tilted for charm)
-  c.beginPath(); c.arc(0, -18, 79, Math.PI * 1.04, Math.PI * 1.96); c.closePath(); sf(c, '#1e3a8a', 10);
-  c.beginPath(); c.ellipse(18, -30, 68, 15, 0.05, 0, Math.PI * 2); sf(c, '#142459', 8);
-  c.beginPath(); c.arc(0, -56, 11, 0, Math.PI * 2); sf(c, '#facc15', 5);
+  // Iconic Security Guard Cap with soft TOI cel-shaded top sheen!
+  c.beginPath(); c.arc(0, -20, 79, Math.PI * 1.04, Math.PI * 1.96); c.closePath(); sf(c, '#1e3a8a', 10);
+  c.save();
+  c.beginPath(); c.arc(0, -20, 74, Math.PI * 1.04, Math.PI * 1.96); c.closePath(); c.clip();
+  c.fillStyle = 'rgba(96, 165, 250, 0.26)';
+  c.beginPath(); c.ellipse(-22, -62, 42, 24, -0.25, 0, Math.PI * 2); c.fill();
+  c.restore();
+  c.beginPath(); c.ellipse(16 + fx * 0.4, -33, 66, 14, 0.04, 0, Math.PI * 2); sf(c, '#142459', 8);
+  c.beginPath(); c.arc(fx * 0.35, -58, 11, 0, Math.PI * 2); sf(c, '#facc15', 5);
 }
 
 function drawFreddyMaskIllustration(c) {

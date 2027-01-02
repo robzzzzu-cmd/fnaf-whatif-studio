@@ -195,6 +195,179 @@ function drawSpeedLinesOverlay(c, t) {
   c.restore();
 }
 
+function drawDustMotes(c, t, frozen = false) {
+  c.save();
+  const tt = frozen ? 1.5 : t;
+  for (let i = 0; i < 20; i++) {
+    const x = (((i * 173 + 61) % W) + Math.sin(tt * (0.45 + (i % 4) * 0.12) + i) * 28 + W) % W;
+    const y = ((((i * 139 + 43) % H) - tt * (12 + (i % 3) * 6)) % H + H) % H;
+    const r = 1.8 + (i % 3) * 1.1;
+    const a = 0.22 + 0.18 * Math.sin(tt * 2.2 + i * 1.7);
+    c.fillStyle = frozen ? `rgba(186, 230, 253, ${a + 0.18})` : (i % 2 === 0 ? `rgba(254, 240, 138, ${a})` : `rgba(191, 219, 254, ${a})`);
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+}
+
+function drawTabletCamOverlay(c, cam, t) {
+  c.save();
+  // Subtle CRT scanlines + cool surveillance tint over live 3D view
+  c.fillStyle = 'rgba(14, 165, 233, 0.08)';
+  c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(10, 15, 28, 0.14)';
+  for (let y = 0; y < H; y += 8) c.fillRect(0, y, W, 2);
+
+  // Sleek dark Security Tablet frame around edges (modeled on TOI phone POV!)
+  const padX = Math.round(W * 0.045);
+  const padY = Math.round(H * 0.055);
+  c.strokeStyle = '#180c36';
+  c.lineWidth = Math.round(Math.min(W, H) * 0.055);
+  c.strokeRect(padX * 0.5, padY * 0.5, W - padX, H - padY);
+  c.strokeStyle = '#334155';
+  c.lineWidth = Math.round(Math.min(W, H) * 0.032);
+  c.strokeRect(padX * 0.5, padY * 0.5, W - padX, H - padY);
+
+  // Viewfinder corner brackets inside screen
+  const bx0 = padX + 26, by0 = padY + 26, bx1 = W - padX - 26, by1 = H - padY - 26;
+  c.strokeStyle = 'rgba(224, 242, 254, 0.78)'; c.lineWidth = 4;
+  for (const [cx, cy, dx, dy] of [[bx0, by0, 32, 32], [bx1, by0, -32, 32], [bx0, by1, 32, -32], [bx1, by1, -32, -32]]) {
+    c.beginPath(); c.moveTo(cx, cy + dy); c.lineTo(cx, cy); c.lineTo(cx + dx, cy); c.stroke();
+  }
+
+  // Blinking REC dot + CAM label cleanly at bottom-left inside viewfinder (never overlaps top-left HUD!)
+  if (Math.sin(t * 7) > -0.3) {
+    c.fillStyle = '#ef4444'; c.beginPath(); c.arc(bx0 + 28, by1 - 28, 11, 0, Math.PI * 2); c.fill();
+  }
+  c.fillStyle = '#f8fafc'; c.font = '900 24px monospace'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.fillText(`REC  ${cam.label || 'CAM 11'}`, bx0 + 50, by1 - 28);
+
+  // Two gloved TOI thumbs gripping left & right bezel edges!
+  for (const side of [-1, 1]) {
+    c.save();
+    c.translate(side < 0 ? padX * 0.65 : W - padX * 0.65, H * 0.60);
+    c.rotate(side * -0.18);
+    c.beginPath(); c.ellipse(0, 0, 26, 48, 0, 0, Math.PI * 2);
+    c.fillStyle = '#ffffff'; c.fill();
+    c.strokeStyle = '#180c36'; c.lineWidth = 8; c.stroke();
+    c.restore();
+  }
+  c.restore();
+}
+
+function drawWatchInsertOverlay(c, wObj, t) {
+  // TOI-Histoire extreme close-up wristwatch insert over softly blurred 3D backdrop!
+  c.save();
+  c.filter = 'blur(8px) brightness(0.62)';
+  c.drawImage(glCanvas, -18, -18, W + 36, H + 36);
+  c.filter = 'none';
+
+  const cx = W * 0.50, cy = H * 0.54;
+  const sc = Math.min(W / 1280, H / 720);
+  c.translate(cx, cy);
+  c.scale(sc, sc);
+  c.rotate(-0.04 + Math.sin(t * 2.5) * 0.015);
+
+  // Blue guard sleeve on left + plump gloved wrist/hand on right
+  c.beginPath(); c.roundRect(-520, -108, 360, 216, 40);
+  c.fillStyle = '#1d6ff2'; c.fill(); c.strokeStyle = '#180c36'; c.lineWidth = 14; c.stroke();
+  c.beginPath(); c.roundRect(-210, -86, 560, 172, 74);
+  c.fillStyle = '#ffffff'; c.fill(); c.stroke();
+  c.fillStyle = 'rgba(155, 152, 224, 0.25)';
+  c.beginPath(); c.roundRect(-190, 12, 520, 62, 34); c.fill();
+
+  // Watch strap
+  c.beginPath(); c.roundRect(-54, -155, 108, 310, 22);
+  c.fillStyle = '#1e293b'; c.fill(); c.stroke();
+
+  // Glowing aura + watch dial
+  const aura = c.createRadialGradient(0, 0, 24, 0, 0, 195);
+  aura.addColorStop(0, wObj.isFrozen ? 'rgba(56, 189, 248, 0.72)' : 'rgba(250, 204, 21, 0.55)');
+  aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  c.fillStyle = aura; c.beginPath(); c.arc(0, 0, 195, 0, Math.PI * 2); c.fill();
+
+  c.beginPath(); c.arc(0, 0, 130, 0, Math.PI * 2);
+  c.fillStyle = wObj.isFrozen ? '#0ea5e9' : '#334155'; c.fill(); c.stroke();
+  c.beginPath(); c.arc(0, 0, 106, 0, Math.PI * 2);
+  c.fillStyle = '#0c1526'; c.fill(); c.strokeStyle = '#180c36'; c.lineWidth = 10; c.stroke();
+
+  // Crisp tick marks + sweeping second hand cleanly BEHIND digital readout
+  for (let m = 0; m < 12; m++) {
+    const a = (m / 12) * Math.PI * 2;
+    c.strokeStyle = 'rgba(148, 163, 184, 0.65)'; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(Math.cos(a) * 84, Math.sin(a) * 84); c.lineTo(Math.cos(a) * 96, Math.sin(a) * 96); c.stroke();
+  }
+  const ang = -Math.PI / 2 + wObj.p * Math.PI * 2;
+  c.strokeStyle = '#ef4444'; c.lineWidth = 6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(ang) * 80, Math.sin(ang) * 80); c.stroke();
+
+  const lbl = String(wObj.label || '5.0s');
+  const fSize = lbl.length > 5 ? 28 : 40;
+  c.beginPath(); c.roundRect(-84, -30, 168, 56, 14);
+  c.fillStyle = '#0f172a'; c.fill(); c.strokeStyle = wObj.isFrozen ? '#38bdf8' : '#fde047'; c.lineWidth = 5; c.stroke();
+  c.fillStyle = wObj.isFrozen ? '#7dd3fc' : '#fde047';
+  c.font = `900 ${fSize}px monospace`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(lbl, 0, -1);
+
+  c.fillStyle = '#e2e8f0'; c.font = '900 20px "Liberation Sans", sans-serif';
+  c.fillText(wObj.sub || 'FAZBEAR WATCH', 0, 56);
+  c.restore();
+}
+
+function drawHudPill(c, hud, timeBadge) {
+  if (!hud && !timeBadge) return;
+  c.save();
+  let curY = 26;
+  const padX = 28;
+  if (hud) {
+    const valStr = String(hud.val);
+    const pw = Math.max(146, 92 + valStr.length * 24);
+    const ph = 58;
+    c.beginPath(); c.roundRect(padX, curY, pw, ph, 29);
+    c.fillStyle = hud.danger ? 'rgba(69, 10, 22, 0.92)' : 'rgba(20, 14, 46, 0.88)';
+    c.fill();
+    c.strokeStyle = hud.danger ? '#ff3b5c' : '#fde047';
+    c.lineWidth = 5; c.stroke();
+
+    // Small crisp icon
+    const ix = padX + 34, iy = curY + ph / 2;
+    if (hud.icon === 'heart') {
+      c.fillStyle = '#ff2949';
+      c.beginPath(); c.moveTo(ix, iy + 13);
+      c.bezierCurveTo(ix - 18, iy + 1, ix - 16, iy - 15, ix, iy - 6);
+      c.bezierCurveTo(ix + 16, iy - 15, ix + 18, iy + 1, ix, iy + 13); c.fill();
+    } else if (hud.icon === 'clock') {
+      c.strokeStyle = '#38bdf8'; c.lineWidth = 4;
+      c.beginPath(); c.arc(ix, iy, 13, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(ix, iy); c.lineTo(ix, iy - 8); c.moveTo(ix, iy); c.lineTo(ix + 7, iy + 3); c.stroke();
+    } else if (hud.icon === 'calendar') {
+      c.fillStyle = '#f8fafc'; c.beginPath(); c.roundRect(ix - 12, iy - 11, 24, 22, 4); c.fill();
+      c.fillStyle = '#ef4444'; c.fillRect(ix - 12, iy - 11, 24, 7);
+    } else {
+      c.fillStyle = '#fde047';
+      c.beginPath(); c.moveTo(ix + 3, iy - 14); c.lineTo(ix - 10, iy + 2); c.lineTo(ix, iy + 2); c.lineTo(ix - 3, iy + 14); c.lineTo(ix + 10, iy - 2); c.lineTo(ix, iy - 2); c.closePath(); c.fill();
+    }
+    c.fillStyle = hud.danger ? '#ff6b81' : '#ffffff';
+    c.font = '900 34px "Liberation Sans", sans-serif';
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.fillText(valStr, padX + 62, curY + ph / 2 + 2);
+    curY += ph + 12;
+  }
+
+  if (timeBadge) {
+    // Signature TOI Histoire top-left time-jump badge (like "5 ans" at 1:08!)
+    const txt = String(timeBadge).toUpperCase();
+    c.font = '900 28px "Liberation Sans", sans-serif';
+    const tw = Math.ceil(c.measureText(txt).width);
+    const pw = tw + 36, ph = 46;
+    c.beginPath(); c.roundRect(padX, curY, pw, ph, 14);
+    c.fillStyle = 'rgba(24, 16, 56, 0.90)'; c.fill();
+    c.strokeStyle = '#180c36'; c.lineWidth = 6; c.stroke();
+    c.fillStyle = '#fde047'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, padX + pw / 2, curY + ph / 2 + 1);
+  }
+  c.restore();
+}
+
 // Bold viral vertical Shorts captions (ONLY rendered in 9:16 Short mode!)
 function drawShortCaptions(c, sc, t) {
   if (!sc.captions || !sc.captions.length) return;
@@ -280,13 +453,22 @@ window.renderFrame = function (t) {
     drawSixAMOverlay(ov, cue.sixAM.flip);
   } else {
     renderer.render(scene, camera);
-    if (cue.timeFreeze) drawTimeFreezeOverlay(ov, cue.timeFreeze.p, t);
-    if (cue.speedLines) drawSpeedLinesOverlay(ov, t);
-    if (cue.itsMe && Math.sin(t * 26) > 0.25) {
-      ov.fillStyle = 'rgba(255,255,255,0.28)';
-      ov.font = `900 ${Math.round(W * 0.12)}px monospace`;
-      ov.textAlign = 'center'; ov.textBaseline = 'middle';
-      ov.fillText("IT'S ME", W / 2, H * 0.34);
+    if (cue.watchInsert) {
+      drawWatchInsertOverlay(ov, cue.watchInsert, t);
+    } else {
+      if (cue.indoorDust) drawDustMotes(ov, t, !!cue.timeFreeze);
+      if (cue.timeFreeze) drawTimeFreezeOverlay(ov, cue.timeFreeze.p, t);
+      if (cue.speedLines) drawSpeedLinesOverlay(ov, t);
+      if (cue.tabletCam) drawTabletCamOverlay(ov, cue.tabletCam, t);
+      if (cue.itsMe && Math.sin(t * 26) > 0.25) {
+        ov.fillStyle = 'rgba(255,255,255,0.28)';
+        ov.font = `900 ${Math.round(W * 0.12)}px monospace`;
+        ov.textAlign = 'center'; ov.textBaseline = 'middle';
+        ov.fillText("IT'S ME", W / 2, H * 0.34);
+      }
+    }
+    if (MODE !== 'short') {
+      drawHudPill(ov, cue.hudCounter, (p < 0.72) ? cue.timeBadge : null);
     }
   }
 
