@@ -34,11 +34,13 @@ jobs:
           node --check engine/sets_v3.js
           node --check engine/director.js
           node --check engine/thumbnails_toi.js
+          node --check engine/cutaways.js
 
       - name: Offline End-to-End Dry-Run Render (Landscape + Short + Thumbnails)
         run: |
           python3 scripts/01_generate_episode.py --dry-run
           python3 scripts/02_synthesize_audio.py --provider synthetic
+          python3 scripts/02b_direct_visuals.py --dry-run
           node scripts/03_render_video.js --mode thumbnails
           node scripts/03_render_video.js --mode landscape --max-frames 12 --workers 1
           node scripts/03_render_video.js --mode shorts --short-idx 1 --max-frames 12 --workers 1

@@ -146,18 +146,19 @@ def align_act_beats_with_whisper(act_wav: Path, beat_texts: list[str], act_dur: 
     if not model:
         return None
     try:
-        # Decode WAV directly via scipy -> 16kHz float32 numpy array (bypasses PyAV av.open metadata_errors bug!)
+        # Decode WAV directly via scipy -> 16kHz float32 [-1, 1] numpy array (bypasses PyAV av.open bug!)
         sr_in, pcm = wavfile.read(str(act_wav))
-        if pcm.ndim > 1:
-            pcm = pcm.mean(axis=1)
         if np.issubdtype(pcm.dtype, np.integer):
             pcm = pcm.astype(np.float32) / float(max(1, np.iinfo(pcm.dtype).max))
         else:
             pcm = pcm.astype(np.float32)
+        if pcm.ndim > 1:
+            pcm = pcm.mean(axis=1).astype(np.float32)
         if sr_in != 16000:
             from scipy.signal import resample_poly
             g = math.gcd(sr_in, 16000)
             pcm = resample_poly(pcm, 16000 // g, sr_in // g).astype(np.float32)
+        pcm = np.clip(pcm, -1.0, 1.0)
         segments, _ = model.transcribe(pcm, language="en", word_timestamps=True, vad_filter=False)
         asr_words = []
         for seg in segments:
@@ -530,8 +531,14 @@ def synthesize_bgm_and_sfx(scenes: list[dict], total_sec: float, sr: int = 48000
             sfx_list.append("rewind")
         if (sc.get("six_am_beat") or sc.get("fx") == "six_am_beat") and "six_am" not in sfx_list:
             sfx_list.append("six_am")
-        if sc.get("fx") == "time_freeze" and "power_down" not in sfx_list:
+        if sc.get("fx") in ("time_freeze", "power_outage") and "power_down" not in sfx_list:
             sfx_list.append("power_down")
+        if sc.get("fx") == "blast_doors_slam" and "jumpscare" not in sfx_list:
+            sfx_list.append("jumpscare")
+        if sc.get("fx") == "music_box_wind" and "music_box" not in sfx_list:
+            sfx_list.append("music_box")
+        if sc.get("fx") == "pizza_stash" and "pop" not in sfx_list:
+            sfx_list.append("pop")
         if sc.get("fx") == "tablet_cam" and "cam_click" not in sfx_list:
             sfx_list.append("cam_click")
         if sc.get("fx") == "watch_insert" and "watch_tick" not in sfx_list:
@@ -855,8 +862,18 @@ def main():
             timeline_scenes.append(sc_out)
 
     total_sec = round(cursor + 0.5, 3)
+    # Strictly seal all beat boundaries (0.0 -> total_sec) so zero chapter gaps can ever flash!
+    if timeline_scenes:
+        timeline_scenes[0]["start"] = 0.0
+        for ti in range(len(timeline_scenes) - 1):
+            nxt_s = timeline_scenes[ti + 1]["start"]
+            timeline_scenes[ti]["end"] = nxt_s
+            timeline_scenes[ti]["duration"] = round(max(0.1, nxt_s - timeline_scenes[ti]["start"]), 3)
+        timeline_scenes[-1]["end"] = total_sec
+        timeline_scenes[-1]["duration"] = round(max(0.1, total_sec - timeline_scenes[-1]["start"]), 3)
+
     avg_beat = total_sec / max(1, len(timeline_scenes))
-    print(f"[Audio] Assembled runtime: {total_sec:.2f}s ({total_sec/60:.2f} min) across {len(timeline_scenes)} rapid beats (avg {avg_beat:.2f}s/cut!).")
+    print(f"[Audio] Assembled runtime: {total_sec:.2f}s ({total_sec/60:.2f} min) across {len(timeline_scenes)} rapid beats (avg {avg_beat:.2f}s/cut!).", flush=True)
 
     # Assemble voice track into 48 kHz buffer
     total_samples = int(math.ceil(total_sec * sr))

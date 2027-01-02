@@ -124,7 +124,7 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
     map: tex,
     alphaTest: 0.45,
     transparent: false,
-    roughness: 0.62,
+    roughness: 0.60,
     metalness: 0.02,
     side: THREE.DoubleSide,
   });
@@ -166,6 +166,24 @@ export function createCharacterCard(widthWorld, heightWorld, drawFn) {
   };
   mesh.userData.update({}, 0);
   return mesh;
+}
+
+// Smooth 2-bone shoulder -> elbow -> wrist arm renderer (true TOI puppet rig feel!)
+function drawArticulatedArm(c, sx, sy, ex, ey, wx, wy, fillCol = '#1d6ff2', lw = 24) {
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(sx, sy);
+  c.lineTo(ex, ey);
+  c.lineTo(wx, wy);
+  c.strokeStyle = INK;
+  c.lineWidth = lw + 18;
+  c.stroke();
+  c.strokeStyle = fillCol;
+  c.lineWidth = lw;
+  c.stroke();
+  c.restore();
 }
 
 // ============================================================================
@@ -352,6 +370,30 @@ function drawGuardProp(c, holding, x, y, t) {
     c.beginPath(); c.roundRect(-18, -28, 36, 56, 7); sf(c, '#facc15', 6.5);
     c.fillStyle = '#141224'; c.fillRect(-14, 0, 28, 24);
     c.beginPath(); c.roundRect(-8, -36, 16, 8, 3); sf(c, '#cbd5e1', 4.5);
+  } else if (holding === 'pizza_box') {
+    for (let i = 0; i < 3; i++) {
+      const py = 12 - i * 18;
+      c.beginPath(); c.roundRect(-48, py - 10, 96, 18, 4); sf(c, '#fde68a', 6);
+      c.fillStyle = '#dc2626'; c.fillRect(-38, py - 5, 76, 8);
+    }
+  } else if (holding === 'wrench') {
+    c.beginPath(); c.roundRect(-10, -8, 72, 16, 7); sf(c, '#94a3b8', 6);
+    c.beginPath(); c.arc(64, 0, 20, 0.55, Math.PI * 2 - 0.55); c.lineTo(54, 0); c.closePath(); sf(c, '#cbd5e1', 6);
+  } else if (holding === 'duct_tape') {
+    c.beginPath(); c.arc(0, 0, 28, 0, Math.PI * 2); sf(c, '#94a3b8', 7);
+    c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); sf(c, '#475569', 5.5);
+  } else if (holding === 'keycard') {
+    c.beginPath(); c.roundRect(-30, -20, 60, 40, 6); sf(c, '#f8fafc', 6);
+    c.fillStyle = '#0ea5e9'; c.fillRect(-26, -12, 52, 12);
+    c.fillStyle = '#facc15'; c.fillRect(-20, 6, 18, 8);
+  } else if (holding === 'crowbar') {
+    c.beginPath(); c.moveTo(-12, 26); c.lineTo(54, -26); c.quadraticCurveTo(72, -38, 80, -18);
+    c.strokeStyle = INK; c.lineWidth = 22; c.lineCap = 'round'; c.stroke();
+    c.strokeStyle = '#dc2626'; c.lineWidth = 10; c.stroke();
+  } else if (holding === 'freddy_mask_hand') {
+    c.save(); c.scale(0.45, 0.45);
+    drawFreddyMaskIllustration(c);
+    c.restore();
   }
   c.restore();
 }
@@ -506,25 +548,29 @@ export function createGuardCard() {
       c.restore();
 
     } else if (pose === 'panic_dodge') {
-      // Dynamic leaning-back terrified dodge with outstretched hands!
-      const shake = Math.sin(t * 28) * 5;
-      c.translate(256 + shake, 452 - Math.abs(Math.sin(t * 10)) * 12);
-      c.rotate(-0.18 + Math.sin(t * 12) * 0.04);
+      // Grounded, braced TOI startled/defensive stance (both sneakers planted solidly — ZERO jitter/floating!)
+      const sway = Math.sin(t * 3.8) * 3.5;
+      c.translate(256 + sway * 0.4, 456 + breathe * 0.7);
+      // Wide braced legs planted cleanly on floor
       for (const side of [-1, 1]) {
-        c.save(); c.translate(side * 36, 72); c.rotate(side * 0.26);
-        c.beginPath(); c.roundRect(-24, 0, 48, 196, 18); sf(c, '#1e2d5c', 9.5);
-        drawToiSneaker(c, side * 6, 198, side > 0 ? 1 : -1, side * 0.15); c.restore();
+        c.save(); c.translate(side * 40, 68); c.rotate(side * 0.08);
+        c.beginPath(); c.roundRect(-24, 0, 48, 192, 18); sf(c, '#1e2d5c', 9.5);
+        drawToiSneaker(c, side * 8, 194, side > 0 ? 1 : -1, 0); c.restore();
       }
+      // Subtle braced lean-back on torso only (feet stay grounded!)
+      c.save(); c.rotate(-0.06 + Math.sin(t * 3.2) * 0.015);
       drawGuardTorso(c, 134, 170);
-      for (const s of [-1, 1]) {
-        c.beginPath(); c.moveTo(s * 62, -46); c.quadraticCurveTo(s * 112, -76, s * 100, -120 + Math.sin(t * 20 + s) * 10);
-        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-        drawToiHand(c, s * 100, -128 + Math.sin(t * 20 + s) * 10, 0.98, s * 0.28, false);
-      }
-      c.save(); c.translate(0, -162); c.rotate(0.08);
+      // Smooth 2-bone articulated bent-elbow defensive hands raised near shoulders
+      const handLift = Math.sin(t * 4.5) * 6;
+      drawArticulatedArm(c, -62, -46, -112, -16, -98, -74 + handLift, '#1d6ff2', 24);
+      drawToiHand(c, -98, -82 + handLift, 0.96, -0.22, false);
+      drawArticulatedArm(c, 62, -46, 114, -14, 102, -74 - handLift * 0.6, '#1d6ff2', 24);
+      if (holding !== 'none') drawGuardProp(c, holding, 114, -82 - handLift * 0.6, t);
+      drawToiHand(c, 102, -82 - handLift * 0.6, 0.96, 0.22, holding !== 'none');
+      c.save(); c.translate(0, -160); c.rotate(0.05 + headBob * 0.6);
       if (maskOn) drawFreddyMaskIllustration(c);
-      else drawGuardHeadFront(c, 'panic', t, speaking, lookX);
+      else drawGuardHeadFront(c, mood === 'cool' ? 'panic' : mood, t, speaking, lookX);
+      c.restore();
       c.restore();
 
     } else if (pose === 'point_smug') {
@@ -537,18 +583,14 @@ export function createGuardCard() {
         drawToiSneaker(c, side * 6, 200, side > 0 ? 1 : -1, 0); c.restore();
       }
       drawGuardTorso(c, 134, 170);
-      // Left hand on hip
-      c.beginPath(); c.moveTo(-64, -48); c.quadraticCurveTo(-124, 4, -74, 48);
-      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      drawToiHand(c, -70, 50, 0.92, 0.3, true);
-      // Right arm extended holding watch/prop or pointing dramatically!
-      const ptY = -58 + Math.sin(t * 6) * 8;
-      c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(120, -40, 138, ptY);
-      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      if (holding !== 'none') drawGuardProp(c, holding, 146, ptY - 6, t);
-      drawToiHand(c, 138, ptY, 1.0, 0.1, holding !== 'none');
+      // Left hand relaxed on hip (2-bone elbow)
+      drawArticulatedArm(c, -64, -48, -112, 2, -68, 46, '#1652c0', 24);
+      drawToiHand(c, -66, 48, 0.92, 0.3, true);
+      // Right arm smoothly gesturing or holding watch/prop
+      const ptY = -54 + Math.sin(t * 4.2) * 7;
+      drawArticulatedArm(c, 64, -48, 108, -14, 134, ptY, '#1d6ff2', 24);
+      if (holding !== 'none') drawGuardProp(c, holding, 144, ptY - 6, t);
+      drawToiHand(c, 134, ptY, 0.98, 0.1, holding !== 'none');
       c.save(); c.translate(0, -162); c.rotate(headBob);
       if (maskOn) drawFreddyMaskIllustration(c);
       else drawGuardHeadFront(c, mood === 'cool' ? 'smug' : mood, t, speaking, lookX);
@@ -556,46 +598,44 @@ export function createGuardCard() {
 
     } else if (pose === 'peek_corner') {
       // Crouched stealthy peek pose
-      c.translate(256, 488 + breathe);
-      c.rotate(0.14);
+      c.translate(256, 488 + breathe * 0.6);
+      c.rotate(0.10);
       for (const side of [-1, 1]) {
-        c.save(); c.translate(side * 34, 58); c.rotate(-0.22);
+        c.save(); c.translate(side * 34, 58); c.rotate(-0.16);
         c.beginPath(); c.roundRect(-24, 0, 48, 168, 18); sf(c, '#1e2d5c', 9.5);
-        drawToiSneaker(c, side * 6, 170, 1, 0.18); c.restore();
+        drawToiSneaker(c, side * 6, 170, 1, 0.12); c.restore();
       }
       drawGuardTorso(c, 128, 154);
-      c.beginPath(); c.moveTo(58, -32); c.lineTo(128, -22);
-      c.strokeStyle = INK; c.lineWidth = 40; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#1d6ff2'; c.lineWidth = 22; c.stroke();
+      drawArticulatedArm(c, -56, -34, -84, 16, -66, 56, '#1652c0', 22);
+      drawToiHand(c, -66, 58, 0.90, 0.2, false);
+      drawArticulatedArm(c, 58, -32, 96, -10, 128, -22, '#1d6ff2', 22);
       drawGuardProp(c, holding === 'none' ? 'flashlight' : holding, 136, -24, t);
       drawToiHand(c, 124, -22, 0.95, 0, true);
-      c.save(); c.translate(10, -150); c.rotate(-0.12 + headBob);
+      c.save(); c.translate(10, -150); c.rotate(-0.08 + headBob);
       drawGuardHeadFront(c, mood === 'cool' ? 'nervous' : mood, t, speaking, 0.8);
       c.restore();
 
     } else if (pose === 'celebrate_arms_up') {
-      const jump = Math.abs(Math.sin(t * 7.5)) * 28;
-      c.translate(256, 444 - jump);
+      const jump = Math.abs(Math.sin(t * 5.2)) * 20;
+      c.translate(256, 446 - jump);
       for (const side of [-1, 1]) {
-        c.save(); c.translate(side * 34, 72); c.rotate(side * Math.sin(t * 7.5) * 0.15);
+        c.save(); c.translate(side * 34, 72); c.rotate(side * Math.sin(t * 5.2) * 0.08);
         c.beginPath(); c.roundRect(-24, 0, 48, 198, 18); sf(c, '#1e2d5c', 9.5);
         drawToiSneaker(c, side * 6, 200, side > 0 ? 1 : -1, 0); c.restore();
       }
       drawGuardTorso(c, 134, 170);
       for (const s of [-1, 1]) {
-        const wave = Math.sin(t * 10 + s) * 14;
-        c.beginPath(); c.moveTo(s * 62, -48); c.quadraticCurveTo(s * 116, -98, s * 104 + wave, -156);
-        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-        drawToiHand(c, s * 104 + wave, -162, 1.0, s * 0.2, false);
+        const wave = Math.sin(t * 6.5 + s) * 10;
+        drawArticulatedArm(c, s * 62, -48, s * 108, -92, s * 102 + wave, -152, '#1d6ff2', 24);
+        drawToiHand(c, s * 102 + wave, -158, 0.98, s * 0.18, false);
       }
       c.save(); c.translate(0, -162); c.rotate(headBob);
       drawGuardHeadFront(c, 'happy', t, speaking, 0);
       c.restore();
 
     } else {
-      // STAND_IDLE (Full-body expressive talking 3/4 stance with subtle animated arm gestures!)
-      c.translate(256, 446 + breathe);
+      // STAND_IDLE (Natural, grounded TOI stance with smooth 2-bone elbow gestures & prop holding!)
+      c.translate(256, 448 + breathe * 0.7);
       c.scale(sqX, sqY);
       for (const side of [-1, 1]) {
         c.save(); c.translate(side * 34, 72);
@@ -605,27 +645,28 @@ export function createGuardCard() {
       }
       drawGuardTorso(c, 136, 172);
 
-      // Left arm (gestures dynamically while talking!)
-      const gestL = speaking ? Math.sin(t * 6.8) * 18 : Math.sin(t * 2.2) * 5;
-      c.beginPath(); c.moveTo(-64, -48); c.quadraticCurveTo(-114, 2, -88, 56 - gestL);
-      c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-      c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-      if (holding === 'coffee') drawGuardProp(c, 'coffee', -88, 44 - gestL, t);
-      drawToiHand(c, -84, 56 - gestL, 0.95, 0.2, holding === 'coffee');
+      // Left arm: smooth 2-bone articulated speaking gesture or relaxed at hip
+      const gestL = speaking ? Math.sin(t * 5.2) * 22 : Math.sin(t * 2.0) * 4;
+      const lEx = speaking ? -106 : -96;
+      const lEy = speaking ? 4 - gestL * 0.35 : 14;
+      const lWx = speaking ? -82 : -76;
+      const lWy = speaking ? 38 - gestL : 66;
+      drawArticulatedArm(c, -64, -48, lEx, lEy, lWx, lWy, '#1652c0', 24);
+      if (holding === 'coffee') drawGuardProp(c, 'coffee', lWx - 4, lWy - 12, t);
+      drawToiHand(c, lWx, lWy, 0.94, 0.18, holding === 'coffee');
 
-      // Right arm (cleanly extended out to the side — NEVER overlapping face/ears!)
-      const gestR = speaking ? Math.cos(t * 6.2) * 14 : Math.sin(t * 2.6) * 6;
+      // Right arm: smooth 2-bone articulated hold or expressive TOI gesture
+      const gestR = speaking ? Math.cos(t * 4.8) * 16 : Math.sin(t * 2.3) * 5;
       if (holding !== 'none' && holding !== 'coffee') {
-        c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(118, -10, 126, -42 + gestR);
-        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-        drawGuardProp(c, holding, 138, -48 + gestR, t);
-        drawToiHand(c, 124, -42 + gestR, 0.96, 0.15, true);
+        const rWy = -36 + gestR * 0.5;
+        drawArticulatedArm(c, 64, -48, 106, -4, 126, rWy, '#1d6ff2', 24);
+        drawGuardProp(c, holding, 138, rWy - 6, t);
+        drawToiHand(c, 124, rWy, 0.95, 0.12, true);
       } else {
-        c.beginPath(); c.moveTo(64, -48); c.quadraticCurveTo(112, 6, 88, 54 + gestR);
-        c.strokeStyle = INK; c.lineWidth = 42; c.lineCap = 'round'; c.stroke();
-        c.strokeStyle = '#1d6ff2'; c.lineWidth = 24; c.stroke();
-        drawToiHand(c, 84, 56 + gestR, 0.95, -0.2, false);
+        const rEy = speaking ? 0 + gestR * 0.3 : 16;
+        const rWy = speaking ? 24 + gestR : 66 + gestR * 0.4;
+        drawArticulatedArm(c, 64, -48, 104, rEy, 84, rWy, '#1d6ff2', 24);
+        drawToiHand(c, 84, rWy, 0.94, -0.18, false);
       }
 
       c.save(); c.translate(0, -162); c.rotate(headBob);
@@ -638,13 +679,14 @@ export function createGuardCard() {
 }
 
 // ============================================================================
-// 2–9. ALL 9 FNAF ANIMATRONICS (with smooth stalk/lunge/slumped/friendly/frozen)
+// 2–9. ALL 9 FNAF ANIMATRONICS (Smooth Cel-Shaded Rigs + Articulated Elbows/Knees)
 // ============================================================================
 function fnafTwitch(t, active) {
-  if (!active) return Math.sin(t * 2.0) * 0.04;
-  // Classic creepy FNAF servo micro-twitch
-  const s = Math.sin(t * 17) * Math.sin(t * 5.3);
-  return (s > 0.72 ? 0.19 : (s < -0.78 ? -0.17 : Math.sin(t * 3.1) * 0.06));
+  // Smooth eerie mechanical head sway with rare subtle servo tilt (never chaotic spasming!)
+  if (!active) return Math.sin(t * 1.8) * 0.04;
+  const base = Math.sin(t * 2.4) * 0.07;
+  const pulse = Math.pow(Math.max(0, Math.sin(t * 2.1)), 12) * 0.14;
+  return base + pulse;
 }
 
 export function createWitheredBonnieCard() {
@@ -653,40 +695,49 @@ export function createWitheredBonnieCard() {
     const slumped = act === 'slumped';
     const lunge = act === 'lunge' || act === 'frozen' || !!state.lunging;
     const stalk = act === 'stalk';
-    const stomp = stalk ? Math.abs(Math.sin(t * 6.5)) * 12 : Math.sin(t * 2.4) * 5;
+    const stride = stalk ? Math.sin(t * 5.2) : 0;
+    const stomp = stalk ? Math.abs(Math.cos(t * 5.2)) * 9 : Math.sin(t * 2.0) * 4;
     c.save();
-    c.translate(256, (slumped ? 545 : 444) - stomp);
+    c.translate(256, (slumped ? 545 : 446) - stomp);
     if (slumped) c.rotate(-0.14);
 
-    // Legs
-    c.beginPath(); c.roundRect(-72, 86, 56, slumped ? 76 : 102, 20); sf(c, '#3730a3', 9);
+    // Legs (with smooth alternating stride when stalking!)
+    c.save(); c.translate(-44, 86); c.rotate(stride * 0.22);
+    c.beginPath(); c.roundRect(-28, 0, 56, slumped ? 76 : 102, 20); sf(c, '#3730a3', 9);
     if (!slumped) {
-      c.beginPath(); c.roundRect(-58, 182, 28, 92, 8); sf(c, '#475569', 7);
-      c.beginPath(); c.roundRect(-84, 266, 78, 34, 14); sf(c, '#475569', 8);
+      c.beginPath(); c.roundRect(-14, 96, 28, 92, 8); sf(c, '#475569', 7);
+      c.beginPath(); c.roundRect(-40, 180, 78, 34, 14); sf(c, '#475569', 8);
     }
-    c.beginPath(); c.roundRect(16, 86, 56, slumped ? 76 : 104, 20); sf(c, '#4338ca', 9);
+    c.restore();
+    c.save(); c.translate(44, 86); c.rotate(-stride * 0.22);
+    c.beginPath(); c.roundRect(-28, 0, 56, slumped ? 76 : 104, 20); sf(c, '#4338ca', 9);
     if (!slumped) {
-      c.beginPath(); c.roundRect(20, 184, 52, 88, 18); sf(c, '#4338ca', 9);
-      c.beginPath(); c.roundRect(12, 264, 82, 36, 16); sf(c, '#4338ca', 8.5);
+      c.beginPath(); c.roundRect(-24, 98, 52, 88, 18); sf(c, '#4338ca', 9);
+      c.beginPath(); c.roundRect(-32, 178, 82, 36, 16); sf(c, '#4338ca', 8.5);
     }
-    // Torso
+    c.restore();
+
+    // Cel-shaded Torso
     c.beginPath(); c.roundRect(-84, -92, 168, 192, 48); sf(c, '#4338ca', 10);
+    c.save(); c.beginPath(); c.roundRect(-78, -86, 156, 180, 44); c.clip();
+    c.fillStyle = 'rgba(22, 16, 68, 0.28)'; c.fillRect(18, -90, 70, 195);
+    c.restore();
     c.beginPath(); c.ellipse(0, 14, 54, 68, 0, 0, Math.PI * 2); sf(c, '#6366f1', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(-36, -84); c.lineTo(-36, -44); c.closePath(); sf(c, '#dc2626', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(36, -84); c.lineTo(36, -44); c.closePath(); sf(c, '#dc2626', 7);
     c.beginPath(); c.arc(0, -64, 11, 0, Math.PI * 2); sf(c, '#ef4444', 6);
-    // Missing left arm + sparking wires
+    // Missing left arm + gentle swaying wires
     c.beginPath(); c.roundRect(-110, -76, 34, 46, 12); sf(c, '#334155', 7);
     c.lineWidth = 7; c.lineCap = 'round';
-    c.strokeStyle = '#ef4444'; c.beginPath(); c.moveTo(-102, -32); c.quadraticCurveTo(-136, 22, -118 + Math.sin(t * 7) * 6, 68); c.stroke();
-    c.strokeStyle = '#38bdf8'; c.beginPath(); c.moveTo(-92, -30); c.quadraticCurveTo(-124, 34, -142 - Math.sin(t * 6) * 6, 74); c.stroke();
+    c.strokeStyle = '#ef4444'; c.beginPath(); c.moveTo(-102, -32); c.quadraticCurveTo(-132, 22, -118 + Math.sin(t * 3.8) * 5, 68); c.stroke();
+    c.strokeStyle = '#38bdf8'; c.beginPath(); c.moveTo(-92, -30); c.quadraticCurveTo(-120, 34, -138 - Math.sin(t * 3.4) * 5, 74); c.stroke();
     // Right articulated reaching arm
-    c.save(); c.translate(86, -54); c.rotate((lunge ? -1.35 : -0.28) + Math.sin(t * 3.8) * 0.12);
-    c.beginPath(); c.roundRect(-22, 0, 44, 108, 18); sf(c, '#4338ca', 9);
-    c.translate(0, 102); c.rotate(-0.45);
-    c.beginPath(); c.roundRect(-20, 0, 40, 96, 16); sf(c, '#3730a3', 9);
-    c.beginPath(); c.arc(0, 102, 24, 0, Math.PI * 2); sf(c, '#4338ca', 8); c.restore();
-    // Neck + Faceless Head with eerie twitch & glowing LEDs
+    c.save(); c.translate(86, -54); c.rotate((lunge ? -1.15 : -0.22) + Math.sin(t * 2.8) * 0.10);
+    c.beginPath(); c.roundRect(-22, 0, 44, 104, 18); sf(c, '#4338ca', 9);
+    c.translate(0, 96); c.rotate(-0.48 + Math.sin(t * 3.2) * 0.08);
+    c.beginPath(); c.roundRect(-20, 0, 40, 92, 16); sf(c, '#3730a3', 9);
+    c.beginPath(); c.arc(0, 98, 24, 0, Math.PI * 2); sf(c, '#4338ca', 8); c.restore();
+    // Neck + Faceless Head with smooth creepy tilt & glowing LEDs
     c.beginPath(); c.roundRect(-26, -124, 52, 42, 8); sf(c, '#334155', 7);
     c.save(); c.translate(0, -198); c.rotate(slumped ? 0.28 : fnafTwitch(t, lunge || stalk));
     c.beginPath(); c.roundRect(-62, -184, 36, 118, 18); sf(c, '#4338ca', 9);
@@ -696,7 +747,7 @@ export function createWitheredBonnieCard() {
     c.beginPath(); c.roundRect(-62, -62, 124, 96, 16); sf(c, '#0a0712', 8);
     c.fillStyle = '#475569'; c.fillRect(-50, -4, 100, 18);
     c.fillStyle = '#f1f5f9'; for (let tx = -38; tx <= 38; tx += 19) c.fillRect(tx - 6, 14, 12, 18);
-    const ledPulse = slumped ? 0.35 : (0.85 + 0.15 * Math.sin(t * 14));
+    const ledPulse = slumped ? 0.35 : (0.88 + 0.12 * Math.sin(t * 7));
     for (const ex of [-28, 28]) {
       const g = c.createRadialGradient(ex, -28, 3, ex, -28, 34 * ledPulse);
       g.addColorStop(0, '#ff3333'); g.addColorStop(0.45, 'rgba(255,30,40,0.58)'); g.addColorStop(1, 'rgba(255,0,0,0)');
@@ -708,50 +759,85 @@ export function createWitheredBonnieCard() {
 }
 
 export function createWitheredFoxyCard() {
-  return createCharacterCard(2.0, 2.95, (c, state, t) => {
+  return createCharacterCard(2.05, 3.00, (c, state, t) => {
     const act = state.action || 'lurk';
     const lunging = act === 'lunge' || act === 'frozen' || !!state.lunging;
     const stalk = act === 'stalk';
-    const stride = Math.sin(t * (lunging ? 14 : (stalk ? 9 : 4)));
-    c.save(); c.translate(256, 450 - Math.abs(Math.cos(t * (lunging ? 14 : 6))) * (lunging ? 18 : 6));
-    if (lunging) c.rotate(-0.12);
+    const strideFreq = lunging ? 9.5 : (stalk ? 6.2 : 2.2);
+    const stride = (lunging || stalk) ? Math.sin(t * strideFreq) : 0;
+    const bob = (lunging || stalk) ? Math.abs(Math.cos(t * strideFreq)) * (lunging ? 12 : 7) : Math.sin(t * 2.2) * 3.5;
+
+    c.save(); c.translate(256, 452 - bob);
+    // Articulated 2-bone knee legs (no stiff planks!)
     for (const side of [-1, 1]) {
-      c.save(); c.translate(side * 34, 80); c.rotate(side * stride * (lunging ? 0.62 : 0.25));
-      c.beginPath(); c.roundRect(-24, 0, 48, 86, 16); sf(c, '#5c3a21', 8.5);
-      c.beginPath(); c.roundRect(-14, 82, 28, 108, 8); sf(c, '#475569', 7.5);
-      c.beginPath(); c.roundRect(-28, 182, 64, 30, 12); sf(c, '#475569', 8); c.restore();
+      const hipAng = side * stride * (lunging ? 0.42 : 0.24);
+      const kneeAng = (lunging || stalk) ? Math.max(0.05, -hipAng * 0.9 + 0.22) : 0.04;
+      c.save(); c.translate(side * 34, 78); c.rotate(hipAng);
+      c.beginPath(); c.roundRect(-24, 0, 48, 88, 18); sf(c, '#6b3f22', 8.5);
+      c.translate(0, 82); c.rotate(kneeAng);
+      c.beginPath(); c.roundRect(-14, 0, 28, 102, 8); sf(c, '#475569', 7.5);
+      c.beginPath(); c.roundRect(-28, 94, 62, 28, 12); sf(c, '#475569', 8);
+      c.restore();
     }
-    c.beginPath(); c.roundRect(-72, -88, 144, 180, 42); sf(c, '#b91c1c', 10);
-    c.beginPath(); c.roundRect(-44, -44, 88, 74, 14); sf(c, '#334155', 7.5);
-    c.save(); c.translate(-74, -52); c.rotate(lunging ? 0.95 : 0.42);
-    c.beginPath(); c.roundRect(-18, 0, 36, 148, 16); sf(c, '#991b1b', 8.5); c.restore();
-    c.save(); c.translate(74, -52); c.rotate(lunging ? -1.55 : -0.55 + Math.sin(t * 4.5) * 0.16);
-    c.beginPath(); c.roundRect(-18, 0, 36, 118, 16); sf(c, '#991b1b', 8.5);
-    c.beginPath(); c.arc(0, 142, 30, -Math.PI * 0.65, Math.PI * 0.75);
+
+    // Sleek cel-shaded pirate torso leaning cleanly into stalk/lunge
+    c.save(); c.rotate(lunging ? -0.07 : (stalk ? -0.03 : 0));
+    c.beginPath(); c.roundRect(-78, -92, 156, 182, 52); sf(c, '#dc2626', 10);
+    c.save(); c.beginPath(); c.roundRect(-72, -86, 144, 170, 48); c.clip();
+    c.fillStyle = 'rgba(110, 14, 18, 0.30)'; c.fillRect(16, -90, 68, 186);
+    c.fillStyle = 'rgba(254, 202, 202, 0.16)'; c.beginPath(); c.ellipse(-38, -46, 26, 44, 0.2, 0, Math.PI * 2); c.fill();
+    c.restore();
+    // Torn chest endo window + belly patch
+    c.beginPath(); c.roundRect(-44, -44, 88, 76, 16); sf(c, '#334155', 8);
+    c.fillStyle = '#1e293b'; c.fillRect(-30, -28, 60, 12); c.fillRect(-30, -6, 60, 12);
+
+    // Left 2-bone articulated claw arm (elbow bent menacingly, zero T-pose!)
+    const lSwing = Math.sin(t * strideFreq) * (lunging ? 18 : 8);
+    drawArticulatedArm(c, -74, -50, -118, 6 + lSwing * 0.4, -96, 68 + lSwing, '#b91c1c', 26);
+    c.beginPath(); c.arc(-96, 76 + lSwing, 20, 0, Math.PI * 2); sf(c, '#991b1b', 8);
+
+    // Right 2-bone articulated PIRATE HOOK arm (elbow raised & slashing cleanly!)
+    const hSlash = Math.sin(t * (lunging ? 6.5 : 3.0)) * (lunging ? 16 : 7);
+    const rEx = lunging ? 116 : 114;
+    const rEy = lunging ? -4 : 10;
+    const rWx = lunging ? 138 : 132;
+    const rWy = lunging ? -68 + hSlash : -34 + hSlash;
+    drawArticulatedArm(c, 74, -50, rEx, rEy, rWx, rWy, '#b91c1c', 26);
+    // Steel wrist cuff + gleaming curved pirate hook!
+    c.save(); c.translate(rWx, rWy); c.rotate(lunging ? 0.25 : 0.45);
+    c.beginPath(); c.roundRect(-18, -14, 36, 22, 7); sf(c, '#475569', 7);
+    c.beginPath(); c.arc(4, -38, 28, -Math.PI * 0.90, Math.PI * 0.48);
     c.strokeStyle = INK; c.lineWidth = 22; c.lineCap = 'round'; c.stroke();
-    c.strokeStyle = '#e2e8f0'; c.lineWidth = 11; c.stroke(); c.restore();
+    c.strokeStyle = '#f1f5f9'; c.lineWidth = 11; c.stroke();
+    c.restore();
+
+    // Expressive cel-shaded Foxy head + hinged snapping jaw!
     c.save(); c.translate(0, -172); c.rotate(fnafTwitch(t, lunging || stalk));
     for (const s of [-1, 1]) {
-      c.beginPath(); c.moveTo(s * 30, -56); c.lineTo(s * 76, -138); c.lineTo(s * 68, -42); c.closePath(); sf(c, '#b91c1c', 9);
+      c.beginPath(); c.moveTo(s * 30, -56); c.lineTo(s * 78, -142); c.lineTo(s * 68, -40); c.closePath(); sf(c, '#dc2626', 9.5);
+      c.beginPath(); c.moveTo(s * 42, -62); c.lineTo(s * 68, -112); c.lineTo(s * 60, -52); c.closePath(); c.fillStyle = '#7f1d1d'; c.fill();
     }
-    c.beginPath(); c.ellipse(0, 0, 82, 68, 0, 0, Math.PI * 2); sf(c, '#b91c1c', 10);
-    const jaw = lunging ? (30 + Math.sin(t * 18) * 8) : (12 + Math.sin(t * 4) * 3);
-    c.beginPath(); c.roundRect(-48, 22 + jaw, 96, 36, 14); sf(c, '#7f1d1d', 8);
+    c.beginPath(); c.ellipse(0, 0, 84, 70, 0, 0, Math.PI * 2); sf(c, '#dc2626', 10);
+    // Snapping lower jaw + razor white fangs
+    const jaw = lunging ? (24 + Math.sin(t * 9.0) * 7) : (10 + Math.sin(t * 2.8) * 3);
+    c.beginPath(); c.roundRect(-50, 22 + jaw, 100, 38, 15); sf(c, '#7f1d1d', 8.5);
     c.fillStyle = '#ffffff';
     for (let tx = -34; tx <= 34; tx += 17) {
       c.beginPath(); c.moveTo(tx - 6, 22); c.lineTo(tx, 38); c.lineTo(tx + 6, 22); c.fill();
       c.beginPath(); c.moveTo(tx - 6, 24 + jaw); c.lineTo(tx, 8 + jaw); c.lineTo(tx + 6, 24 + jaw); c.fill();
     }
-    c.beginPath(); c.ellipse(0, 10, 50, 26, 0, 0, Math.PI * 2); sf(c, '#dc2626', 8);
+    c.beginPath(); c.ellipse(0, 10, 52, 27, 0, 0, Math.PI * 2); sf(c, '#ef4444', 8);
     c.beginPath(); c.ellipse(0, -2, 16, 10, 0, 0, Math.PI * 2); sf(c, '#111', 6);
-    c.beginPath(); c.arc(-28, -24, 18, 0, Math.PI * 2); sf(c, '#0a0712', 6);
-    c.fillStyle = '#fde047'; c.beginPath(); c.arc(-28, -24, 8, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(-28, -24, 19, 0, Math.PI * 2); sf(c, '#0a0712', 6.5);
+    c.fillStyle = '#fde047'; c.beginPath(); c.arc(-28, -24, 8.5, 0, Math.PI * 2); c.fill();
     c.beginPath(); c.ellipse(28, lunging ? -46 : -24, 22, 18, lunging ? -0.3 : 0, 0, Math.PI * 2); sf(c, '#141020', 7);
     if (lunging) {
-      c.beginPath(); c.arc(28, -24, 18, 0, Math.PI * 2); sf(c, '#0a0712', 6);
-      c.fillStyle = '#fde047'; c.beginPath(); c.arc(28, -24, 8, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(28, -24, 19, 0, Math.PI * 2); sf(c, '#0a0712', 6.5);
+      c.fillStyle = '#fde047'; c.beginPath(); c.arc(28, -24, 8.5, 0, Math.PI * 2); c.fill();
     }
-    c.restore(); c.restore();
+    c.restore();
+    c.restore();
+    c.restore();
   });
 }
 
@@ -765,12 +851,16 @@ export function createToyBonnieCard() {
       c.beginPath(); c.roundRect(s * 34 - 30, 252, 64, 32, 14); sf(c, '#38bdf8', 8);
     }
     c.beginPath(); c.roundRect(-68, -86, 136, 174, 46); sf(c, '#38bdf8', 10);
+    c.save(); c.beginPath(); c.roundRect(-62, -80, 124, 162, 42); c.clip();
+    c.fillStyle = 'rgba(12, 74, 110, 0.24)'; c.fillRect(14, -84, 58, 174);
+    c.restore();
     c.beginPath(); c.ellipse(0, 12, 44, 58, 0, 0, Math.PI * 2); c.fillStyle = '#bae6fd'; c.fill();
     c.beginPath(); c.moveTo(0, -58); c.lineTo(-34, -76); c.lineTo(-34, -40); c.closePath(); sf(c, '#ef4444', 7);
     c.beginPath(); c.moveTo(0, -58); c.lineTo(34, -76); c.lineTo(34, -40); c.closePath(); sf(c, '#ef4444', 7);
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 68, -48); c.rotate(s * (lunge ? -1.15 : 0.35) + Math.sin(t * 4 + s) * 0.12);
-      c.beginPath(); c.roundRect(-18, 0, 36, 132, 16); sf(c, '#38bdf8', 8.5); c.restore();
+      const aSw = Math.sin(t * 3.0 + s) * 10;
+      drawArticulatedArm(c, s * 66, -48, s * 106, lunge ? -12 : 12, s * (lunge ? 124 : 88), (lunge ? -62 : 56) + aSw, '#38bdf8', 24);
+      c.beginPath(); c.arc(s * (lunge ? 124 : 88), (lunge ? -68 : 62) + aSw, 18, 0, Math.PI * 2); sf(c, '#38bdf8', 8);
     }
     c.save(); c.translate(0, -162); c.rotate(fnafTwitch(t, lunge));
     for (const s of [-1, 1]) {
@@ -948,12 +1038,17 @@ export function createBearCard(isGolden = false) {
       }
     }
     c.beginPath(); c.roundRect(-88, -94, 176, 198, 52); sf(c, main, 10);
+    c.save(); c.beginPath(); c.roundRect(-82, -88, 164, 186, 48); c.clip();
+    c.fillStyle = isGolden ? 'rgba(133, 77, 14, 0.25)' : 'rgba(56, 26, 10, 0.28)';
+    c.fillRect(22, -92, 72, 196);
+    c.restore();
     c.beginPath(); c.ellipse(0, 16, 58, 72, 0, 0, Math.PI * 2); sf(c, muz, 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(-36, -84); c.lineTo(-36, -44); c.closePath(); sf(c, '#141122', 7);
     c.beginPath(); c.moveTo(0, -64); c.lineTo(36, -84); c.lineTo(36, -44); c.closePath(); sf(c, '#141122', 7);
     for (const s of [-1, 1]) {
-      c.save(); c.translate(s * 88, -56); c.rotate(s * (lunge ? -1.15 : 0.25) + Math.sin(t * 3 + s) * 0.08);
-      c.beginPath(); c.roundRect(-24, 0, 48, 168, 20); sf(c, main, 9); c.restore();
+      const bSw = Math.sin(t * 2.5 + s) * 8;
+      drawArticulatedArm(c, s * 86, -54, s * 124, lunge ? -10 : 20, s * (lunge ? 140 : 104), (lunge ? -66 : 74) + bSw, main, 30);
+      c.beginPath(); c.arc(s * (lunge ? 140 : 104), (lunge ? -72 : 80) + bSw, 22, 0, Math.PI * 2); sf(c, main, 8.5);
     }
     c.save(); c.translate(0, -184); c.rotate(slumped ? 0.22 : fnafTwitch(t, lunge || isGolden));
     for (const sx of [-68, 68]) {

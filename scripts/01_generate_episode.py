@@ -35,7 +35,10 @@ VALID_POSES = {
     "kneel_repair", "panic_dodge", "point_smug", "peek_corner", "celebrate_arms_up",
 }
 VALID_MOODS = {"cool", "smug", "nervous", "panic", "determined", "shocked", "happy"}
-VALID_HOLDING = {"none", "flashlight", "coffee", "tablet", "screwdriver", "watch", "battery"}
+VALID_HOLDING = {
+    "none", "flashlight", "coffee", "tablet", "screwdriver", "watch", "battery",
+    "pizza_box", "wrench", "duct_tape", "keycard", "crowbar", "freddy_mask_hand",
+}
 VALID_ANIMATRONICS = {
     "puppet", "foxy", "withered_bonnie", "toy_bonnie", "balloon_boy",
     "toy_chica", "mangle", "withered_freddy", "golden_freddy",
@@ -48,7 +51,8 @@ VALID_ACTIONS = {"lurk", "stalk", "lunge", "frozen", "slumped", "peek_vent", "fr
 VALID_FX = {
     "none", "time_freeze", "speed_lines", "red_alert",
     "flashlight_flicker", "rewind_beat", "six_am_beat", "its_me",
-    "tablet_cam", "watch_insert",
+    "tablet_cam", "watch_insert", "blast_doors_slam", "music_box_wind",
+    "power_outage", "pizza_stash",
 }
 VALID_BGM = {"suspense", "speedrun", "emotional", "victory", "cliffhanger"}
 VALID_SFX = {"music_box", "rewind", "klaxon", "six_am", "jumpscare", "footsteps", "power_down", "whoosh", "pop", "cam_click"}
@@ -92,16 +96,21 @@ def call_gemini_json(client, models: list[str], prompt: str, label: str) -> tupl
     last_err = None
     for model_name in models:
         for attempt in range(3):
-            print(f"[Director:{label}] Calling {model_name} (attempt {attempt + 1}/3)...")
+            print(f"[Director:{label}] Calling {model_name} (attempt {attempt + 1}/3)...", flush=True)
             try:
+                cfg_kwargs = dict(
+                    response_mime_type="application/json",
+                    temperature=0.82,
+                    max_output_tokens=20480,
+                )
+                try:
+                    cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                except Exception:
+                    pass
                 resp = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.82,
-                        max_output_tokens=24576,
-                    ),
+                    config=types.GenerateContentConfig(**cfg_kwargs),
                 )
                 raw = (resp.text or "").strip()
                 if raw.startswith("```"):
@@ -112,15 +121,34 @@ def call_gemini_json(client, models: list[str], prompt: str, label: str) -> tupl
             except Exception as exc:
                 err_str = str(exc)
                 last_err = exc
+                if "thinking" in err_str.lower() and attempt == 0:
+                    try:
+                        resp = client.models.generate_content(
+                            model=model_name,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.82,
+                                max_output_tokens=20480,
+                            ),
+                        )
+                        raw = (resp.text or "").strip()
+                        if raw.startswith("```"):
+                            raw = re.sub(r"^```(?:json)?\s*", "", raw)
+                            raw = re.sub(r"\s*```$", "", raw)
+                        return json.loads(raw), model_name
+                    except Exception as exc2:
+                        last_err = exc2
+                        err_str = str(exc2)
                 if ("503" in err_str or "UNAVAILABLE" in err_str or "overloaded" in err_str.lower()) and attempt < 2:
                     wait_s = 8 * (attempt + 1)
-                    print(f"[Director:{label}] {model_name} busy (503); retrying in {wait_s}s...", file=sys.stderr)
+                    print(f"[Director:{label}] {model_name} busy (503); retrying in {wait_s}s...", file=sys.stderr, flush=True)
                     time.sleep(wait_s)
                     continue
                 if "limit: 0" in err_str or "404" in err_str or "NOT_FOUND" in err_str:
-                    print(f"[Director:{label}] {model_name} unavailable on key tier; skipping.", file=sys.stderr)
+                    print(f"[Director:{label}] {model_name} unavailable on key tier; skipping.", file=sys.stderr, flush=True)
                     break
-                print(f"[Director:{label}] Warning: {model_name} failed ({exc}); trying fallback...", file=sys.stderr)
+                print(f"[Director:{label}] Warning: {model_name} failed ({exc}); trying fallback...", file=sys.stderr, flush=True)
                 break
     raise RuntimeError(f"All Gemini models failed for {label}. Last error: {last_err}")
 
@@ -193,6 +221,11 @@ PACING & VISUAL-SYNC RULES (FOLLOW STRICTLY!):
    - If the text mentions Golden Freddy slumped in the office -> `zone: "slumped_floor"`, `action: "slumped"`.
    - If the text mentions checking cameras / security monitor / CAM 11 -> set `fx: "tablet_cam"`, `hero_holding: "tablet"`, `sfx: ["cam_click"]`.
    - If the text mentions checking your watch / countdown ticking -> set `fx: "watch_insert"`, `hero_holding: "watch"`.
+   - If doors slam shut / weld / lock you inside -> set `set: "hallway_corridor"`, `fx: "blast_doors_slam"` (NEVER use `sunrise_exit`!).
+   - If power drops / auxiliary power / blackout -> set `fx: "power_outage"`.
+   - If winding the Prize Corner music box -> set `fx: "music_box_wind"`.
+   - If raiding/carrying pizza boxes -> set `hero_holding: "pizza_box"` (or `fx: "pizza_stash"`).
+   - ONLY use `set: "sunrise_exit"` in the final 10% of Act 3 when escaping into 6:00 AM sunlight, and ONLY use `set: "bus_stop"` for the final cliffhanger beats of Act 3!
    - If the story jumps forward in time (e.g., Day 1 -> Day 14 -> Day 50, or Night 1 -> Night 3) -> set `"time_badge": "DAY 14"` (short 2-word pill, ONLY on the first beat of that time jump; omit or null otherwise).
    - If the text mentions losing a life & rewinding -> make a short beat with `fx: "rewind_beat"`.
    - If the text mentions 6:00 AM bells -> make a short beat with `fx: "six_am_beat"`.

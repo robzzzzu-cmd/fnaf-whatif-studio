@@ -246,7 +246,8 @@ export function createDirector(ctx) {
     const animItems = normalizeAnimList(sc.animatronics, sc);
     const camMode = sc.camera || 'wide_establish';
 
-    // 3. Place Guard cleanly inside current set with ZERO chair/desk collision!
+    const isMoving = heroPose === 'sprint_profile' || heroPose === 'walk_profile';
+    // 3. Place Guard cleanly inside current set with ZERO chair/desk collision & ZERO sliding-on-ice!
     let gx = -1.05, gy = 0, gz = 0.55, gRot = 0.14;
     if (setName === 'office') {
       const chair = sets.office.userData.chair;
@@ -256,21 +257,22 @@ export function createDirector(ctx) {
       } else {
         // Roll office chair cleanly out of the way so it NEVER slices through the standing guard!
         chair.position.set(-2.55, 0, 0.35); chair.rotation.y = 0.65;
-        gx = animItems.length ? -1.18 : lerp(-0.85, -0.35, e);
+        gx = isMoving ? lerp(-1.45, 0.35, e) : (animItems.length ? -1.18 : -0.68);
         gy = 0; gz = 0.60; gRot = animItems.length ? 0.18 : 0.06;
       }
     } else if (setName === 'dining') {
-      if (heroPose === 'sprint_profile' || heroPose === 'walk_profile' || camMode === 'side_sprint') {
+      if (isMoving || camMode === 'side_sprint') {
         gx = lerp(-3.4, 2.8, e); gy = 0; gz = 0.72; gRot = 0;
       } else {
         gx = -1.25; gy = 0; gz = 0.75; gRot = 0.15;
       }
     } else if (setName === 'hallway_corridor') {
-      gx = -0.55; gy = 0; gz = lerp(1.55, 0.45, e); gRot = 0.10;
+      gx = isMoving ? lerp(-1.10, 0.90, e) : -0.55;
+      gy = 0; gz = isMoving ? lerp(1.55, 0.35, e) : 0.95; gRot = isMoving ? 0.0 : 0.12;
     } else if (setName === 'vent_shaft') {
-      gx = -0.25; gy = 0; gz = lerp(0.85, 0.25, e); gRot = 0.08;
+      gx = -0.25; gy = 0; gz = isMoving ? lerp(0.95, 0.15, e) : 0.55; gRot = 0.08;
     } else if (setName === 'prize_corner') {
-      gx = heroPose === 'kneel_repair' ? -1.28 : -1.45;
+      gx = heroPose === 'kneel_repair' ? -1.28 : (isMoving ? lerp(-2.1, -1.0, e) : -1.45);
       gy = 0; gz = heroPose === 'kneel_repair' ? -0.30 : 0.35; gRot = 0.18;
     } else if (setName === 'bus_stop') {
       gx = isSitting ? -1.05 : -0.78;
@@ -278,9 +280,9 @@ export function createDirector(ctx) {
       gz = isSitting ? -2.35 : -1.30;
       gRot = 0.12;
     } else if (setName === 'sunrise_exit') {
-      gx = 0; gy = 0; gz = lerp(1.5, -1.8, e); gRot = 0;
+      gx = 0; gy = 0; gz = isMoving ? lerp(1.4, -1.4, e) : 0.35; gRot = 0;
     } else {
-      gx = -1.15; gy = 0; gz = 0.55; gRot = 0.16;
+      gx = isMoving ? lerp(-1.8, 0.6, e) : -1.15; gy = 0; gz = 0.55; gRot = 0.16;
     }
 
     guard.position.set(gx, gy, gz);
@@ -334,8 +336,9 @@ export function createDirector(ctx) {
     let subP = p;
     let subIdx = 0;
 
+    const cutawayFx = fx === 'blast_doors_slam' || fx === 'music_box_wind' || fx === 'power_outage' || fx === 'pizza_stash' || fx === 'watch_insert';
     // Automatically split any beat >= 3.4s into 2-3 snappy TOI camera cuts (Shot -> Reaction/Insert -> Payoff!)
-    const allowMicroCuts = setName !== 'sunrise_exit' && setName !== 'bus_stop' && setName !== 'vent_shaft' && fx !== 'watch_insert';
+    const allowMicroCuts = setName !== 'sunrise_exit' && setName !== 'bus_stop' && setName !== 'vent_shaft' && !cutawayFx;
     if (allowMicroCuts && dur >= 5.6) {
       if (p < 0.36) { subIdx = 0; subP = p / 0.36; }
       else if (p < 0.68) { subIdx = 1; subP = (p - 0.36) / 0.32; }
@@ -368,7 +371,10 @@ export function createDirector(ctx) {
       activeCam = (heroPose === 'panic_dodge' || cue.redAlert) ? 'dutch_panic' : (primaryAnimPos ? 'two_shot_standoff' : 'over_shoulder');
     }
 
-    // Diegetic TOI Insert Shots (Security Tablet POV & Ticking Watch Close-Up!)
+    // Diegetic TOI Cutaways & Insert Shots!
+    if (fx === 'blast_doors_slam' || fx === 'music_box_wind' || fx === 'power_outage' || fx === 'pizza_stash') {
+      cue.cutaway = { type: fx, p };
+    }
     if (fx === 'tablet_cam' || (heroHolding === 'tablet' && subIdx === 1 && primaryAnimPos)) {
       const camLabels = {
         office: 'CAM 01 - OFFICE HALL',
@@ -379,23 +385,30 @@ export function createDirector(ctx) {
         vent_shaft: 'CAM 05 - AIR VENT',
       };
       cue.tabletCam = { label: camLabels[setName] || 'CAM 11 - LIVE FEED', p: subP };
-      if (primaryAnimPos) activeCam = 'closeup_monster';
+      // Real CCTV feed POV: hide the guard so the monitor shows the room/hallway/animatronic, not the guard looking at himself!
+      guard.visible = false;
+      flCone.visible = false;
+      activeCam = primaryAnimPos ? 'closeup_monster' : 'cctv_room_pan';
     }
     if (fx === 'watch_insert' || (isFrozen && heroHolding === 'watch' && subIdx === 1)) {
       const rem = Math.max(0, 5.0 - subP * 5.0);
       cue.watchInsert = {
         label: isFrozen ? `${rem.toFixed(1)}s` : (sc.clock || '12:04 AM'),
         sub: isFrozen ? 'TIME FROZEN' : (sc.night || 'NIGHT 1'),
-        p: subP,
+        p: fx === 'watch_insert' ? p : subP,
         isFrozen,
       };
     }
 
     const subE = easeInOutSine(subP);
     const subPop = easeOutCubic(subP);
-    const shake = (cue.redAlert || heroPose === 'panic_dodge' || animItems.some((a) => a.action === 'lunge' && !isFrozen)) ? 0.032 : 0;
+    const shake = (cue.redAlert || animItems.some((a) => a.action === 'lunge' && !isFrozen)) ? 0.012 : 0;
 
-    if (activeCam === 'side_sprint') {
+    if (activeCam === 'cctv_room_pan') {
+      // High wall-mounted security camera sweeping slowly across the FNAF set
+      const panX = lerp(-0.65, 0.75, subE);
+      applyCamera([panX * 0.4 - 1.15, 2.85, 3.65], [panX, 1.35, -3.2], 50, isVertical, 0, 0, t);
+    } else if (activeCam === 'side_sprint') {
       applyCamera([gx + 0.85, 1.72, isVertical ? 6.2 : 5.35], [gx + 0.75, 1.32, -0.6], 45, isVertical, 0, shake, t);
     } else if (activeCam === 'closeup_face') {
       applyCamera([lerp(gx - 0.45, gx + 0.35, subPop), 1.90, lerp(gz + 2.25, gz + 1.95, subPop)], [gx, 1.80, gz], 38, isVertical, 0, shake * 0.6, t);
@@ -426,7 +439,7 @@ export function createDirector(ctx) {
       applyCamera([lerp(-1.95, -0.95, subE), 1.78, lerp(4.55, 4.05, subE)], [0.20, 1.44, -0.75], 44, isVertical, 0, shake * 0.5, t);
     }
 
-    // 6. Story Counter Badge — 3D floating above guard on wide shots, crisp TOI top-left HUD pill on tight shots!
+    // 6. Story Counter Badge — 3D floating above guard on wide shots, crisp TOI top-left HUD pill on tight shots & 2D cutaways!
     const cStart = sc.counter_start ?? sc.counter_value ?? 100;
     const cEnd = sc.counter_end ?? cStart;
     const curVal = Math.abs(cEnd - cStart) > 2
@@ -434,7 +447,7 @@ export function createDirector(ctx) {
       : (p > 0.65 ? cEnd : cStart);
     const danger = (sc.counter_icon === 'heart' || !sc.counter_icon) && curVal <= 5;
     const showCounter = sc.show_counter !== false;
-    const tightShot = activeCam === 'closeup_face' || activeCam === 'closeup_monster' || activeCam === 'low_monster' || activeCam === 'vent_peek' || activeCam === 'dutch_panic' || !!cue.tabletCam;
+    const tightShot = activeCam === 'closeup_face' || activeCam === 'closeup_monster' || activeCam === 'low_monster' || activeCam === 'vent_peek' || activeCam === 'dutch_panic' || !!cue.tabletCam || !!cue.cutaway || !!cue.watchInsert;
     if (showCounter && !tightShot) {
       counterBadge.visible = true;
       counterBadge.position.set(gx, gy + (heroPose === 'kneel_repair' ? 2.26 : 2.56), gz);

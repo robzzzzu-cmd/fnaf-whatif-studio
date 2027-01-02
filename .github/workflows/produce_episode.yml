@@ -75,6 +75,11 @@ jobs:
           PROVIDER="${{ github.event.inputs.tts_provider || 'auto' }}"
           python3 scripts/02_synthesize_audio.py --provider "$PROVIDER"
 
+      - name: Direct Post-Narration Visuals & Cutaways (Exact Audio Match)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/02b_direct_visuals.py
+
       - name: Upload Episode Plan & Mastered Audio
         uses: actions/upload-artifact@v4
         with:
